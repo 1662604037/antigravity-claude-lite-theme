@@ -52,19 +52,16 @@ function runVerifyIfPresent() {
 function install() {
   ensurePatchInstalled();
 
-  // 1. Update user/config.json: set preset = "native" to bypass heavy 5900-line theme.css
+  // 1. Update user/config.json: keep user/default preset untouched, only ensure customJs is enabled
   let cfg = {};
   if (fs.existsSync(CONFIG_PATH)) {
     cfg = JSON.parse(fs.readFileSync(CONFIG_PATH, "utf8"));
   }
   cfg.enabled = true;
-  cfg.preset = "native";
   cfg.modules = cfg.modules || {};
   cfg.modules.customJs = true;
-  cfg.modules.perfShield = true;
-  cfg.modules.perfShieldContain = true;
   fs.writeFileSync(CONFIG_PATH, JSON.stringify(cfg, null, 2) + "\n", "utf8");
-  console.log(`[Config] 已更新 ${CONFIG_PATH} (preset: "native", customJs: true)`);
+  console.log(`[Config] 已确保 ${CONFIG_PATH} 中 customJs 已启用（保留原有 preset 与模块配置）`);
 
   // 2. Write extension.js into user/custom.js (preserving outside blocks if any)
   const extBody = fs.readFileSync(SRC_EXT_PATH, "utf8").trim();
