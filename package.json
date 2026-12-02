@@ -1,0 +1,12 @@
+{
+  "name": "antigravity-claude-lite-theme",
+  "version": "1.0.0",
+  "description": "Lightweight Claude warm-paper theme & split EN/CJK font toggles (Anthropic Serif/Mono + LXGW WenKai GB) for chuanban-antigravity-theme-patch.",
+  "type": "module",
+  "scripts": {
+    "install-theme": "node install.mjs",
+    "uninstall-theme": "node install.mjs --uninstall",
+    "install-fonts": "node install.mjs --fonts"
+  },
+  "license": "MIT"
+}
