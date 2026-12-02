@@ -135,7 +135,7 @@
       "  padding: 0.06em 0.35em !important;",
       "  color: #1F1E1D !important;",
       "}",
-      "html:not([data-ag-theme-mode=\"dark\"]):not(.dark) :is([data-markdown-root], .prose, .markdown) :is(a, a span) {",
+      "html:not([data-ag-theme-mode=\"dark\"]):not(.dark) :is([data-markdown-root], .prose, .markdown) :is(a, a span, [data-uri^=\"file:\"], [data-uri^=\"file:\"] span, [data-uri^=\"vscode-\"], [data-uri^=\"vscode-\"] span) {",
       "  color: #B85E43 !important;",
       "  text-decoration-color: rgba(184, 94, 67, 0.45) !important;",
       "}",
