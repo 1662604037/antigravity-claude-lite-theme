@@ -1,4 +1,4 @@
-// @ag-claude-lite-version 1.1.1
+// @ag-claude-lite-version 1.1.2
 // __AG_CLAUDE_LITE_EXT__
 /**
  * user/custom.js — 在系统设置「外观界面」提供轻量级独立开关与远程热更新：
@@ -8,7 +8,7 @@
  * 4) 扩展热更新：支持界面内一键检查并热更新（免覆盖文件、免重启），以及 CLI --update
  */
 (function () {
-  const EXT_VERSION = "1.1.1";
+  const EXT_VERSION = "1.1.2";
   const EXT_MARKER = "__AG_CLAUDE_LITE_EXT__";
   const REPO_SLUG = "1662604037/antigravity-claude-lite-theme";
   const REPO_BRANCH = "main";
@@ -330,6 +330,22 @@
       "  font-family: var(--font-sans) !important;",
       "}",
       "[data-markdown-root], [data-testid=\"user-message-content\"], .agy-user-bubble {",
+      "  font-family: var(--font-sans) !important;",
+      "}",
+      "#ag-sidebar-quota-wrap #ag-sidebar-quota-btn,",
+      "#ag-sidebar-quota-wrap #ag-sidebar-quota-btn .ag-qb-label,",
+      "#ag-sidebar-quota-wrap #ag-sidebar-quota-btn .ag-qb-sub-reset,",
+      "#ag-sidebar-quota-wrap #ag-sidebar-quota-btn .ag-qb-pct,",
+      "#ag-sidebar-quota-wrap #ag-sidebar-quota-btn .ag-qb-pct-text,",
+      "#ag-sidebar-quota-wrap #ag-sidebar-quota-btn .ag-qb-compact-val,",
+      "#ag-quota-tooltip,",
+      "#ag-quota-tooltip .ag-qb-pool-card .ag-qb-detail-k,",
+      "#ag-quota-tooltip .ag-qb-pool-card .ag-qb-detail-v,",
+      "#ag-quota-tooltip .ag-qb-pool-card .ag-qb-detail-reset,",
+      "#ag-quota-tooltip .ag-qb-pool-card .ag-qb-tt-ring-pct,",
+      "#ag-quota-tooltip .ag-qb-pool-card .ag-qb-tt-ring-label,",
+      "#ag-quota-tooltip .ag-qb-pool-card .ag-qb-tt-ring-reset,",
+      "#ag-titlebar-quota-pill {",
       "  font-family: var(--font-sans) !important;",
       "}",
       "code, pre, kbd, samp, .font-mono, .monaco-editor input, .monaco-editor textarea, :is([data-markdown-root], .select-text) :is(code, pre, kbd, samp, .font-mono) {",
