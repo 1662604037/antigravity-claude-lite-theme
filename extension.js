@@ -1,4 +1,4 @@
-// @ag-claude-lite-version 1.1.2
+// @ag-claude-lite-version 1.1.3
 // __AG_CLAUDE_LITE_EXT__
 /**
  * user/custom.js — 在系统设置「外观界面」提供轻量级独立开关与远程热更新：
@@ -8,7 +8,7 @@
  * 4) 扩展热更新：支持界面内一键检查并热更新（免覆盖文件、免重启），以及 CLI --update
  */
 (function () {
-  const EXT_VERSION = "1.1.2";
+  const EXT_VERSION = "1.1.3";
   const EXT_MARKER = "__AG_CLAUDE_LITE_EXT__";
   const REPO_SLUG = "1662604037/antigravity-claude-lite-theme";
   const REPO_BRANCH = "main";
@@ -24,6 +24,7 @@
   const FONT_STYLE_ID = "ag-user-anthropic-font-style";
   const ROW_ATTR = "data-ag-anthropic-font-row";
   const UPDATE_ROW_ATTR = "data-ag-claude-lite-update-row";
+  const UPDATE_DRAWER_ATTR = "data-ag-cl-upd-drawer";
   const CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
   const rawCtx = typeof ctx !== "undefined" ? ctx : null;
@@ -400,6 +401,7 @@
 
   let updateBusy = false;
   let updateStatusNote = "";
+  let updateChangelogOpen = false;
 
   async function checkRemoteUpdate(silent = false) {
     if (updateBusy) return;
@@ -413,9 +415,15 @@
       const pkg = JSON.parse(pkgText);
       const latestVersion = String(pkg.version || "").trim();
       if (!latestVersion) throw new Error("未解析到远端版本号");
+      const changelog = Array.isArray(pkg.changelog)
+        ? pkg.changelog.map((x) => String(x || "").trim()).filter(Boolean).slice(0, 8)
+        : typeof pkg.changelog === "string" && pkg.changelog.trim()
+          ? [pkg.changelog.trim()]
+          : [];
       writeUpdateMeta({
         checkedAt: Date.now(),
         latestVersion,
+        changelog,
         error: ""
       });
       if (compareVersions(latestVersion, EXT_VERSION) > 0) {
@@ -571,6 +579,8 @@
       const meta = readUpdateMeta();
       const hasNew = meta.latestVersion && compareVersions(meta.latestVersion, EXT_VERSION) > 0;
       const checkedStr = formatCheckTime(meta.checkedAt);
+      const clItems = Array.isArray(meta.changelog) ? meta.changelog.filter(Boolean) : [];
+      const hasChangelog = clItems.length > 0;
 
       if (badge) {
         if (hasNew) {
@@ -599,6 +609,14 @@
       if (hasNew) {
         actions.appendChild(makeActionBtn(updateBusy ? "更新中…" : "立即热更新", true, () => applyRemoteHotUpdate()));
       }
+      if (hasChangelog) {
+        actions.appendChild(
+          makeActionBtn(updateChangelogOpen ? "收起说明" : "更新说明", false, () => {
+            updateChangelogOpen = !updateChangelogOpen;
+            syncUpdateRow();
+          })
+        );
+      }
       actions.appendChild(makeActionBtn(updateBusy ? "检查中…" : "检查更新", false, () => checkRemoteUpdate(false)));
       if (meta.error) {
         actions.appendChild(
@@ -612,6 +630,31 @@
             }
           })
         );
+      }
+
+      const nextEl = row.nextElementSibling;
+      const drawer = nextEl && nextEl.hasAttribute(UPDATE_DRAWER_ATTR) ? nextEl : null;
+      if (drawer) {
+        drawer.textContent = "";
+        drawer.hidden = !(hasChangelog && updateChangelogOpen);
+        if (!drawer.hidden) {
+          const ul = document.createElement("ul");
+          ul.className = "ag-patch-update-cl-list";
+          ul.style.margin = "0";
+          ul.style.padding = "8px 12px 8px 26px";
+          ul.style.fontSize = "12px";
+          ul.style.lineHeight = "1.55";
+          ul.style.borderRadius = "8px";
+          ul.style.background = "var(--muted, rgba(128,128,128,0.08))";
+          ul.style.color = "var(--foreground, inherit)";
+          ul.style.listStyle = "disc";
+          for (const item of clItems) {
+            const li = document.createElement("li");
+            li.textContent = item;
+            ul.appendChild(li);
+          }
+          drawer.appendChild(ul);
+        }
       }
     });
   }
@@ -697,17 +740,24 @@
       [["native", "原生"], ["wenkai", "霞鹜文楷"]]
     );
     const updRow = buildUpdateRow(anchorRow);
+    const updDrawer = document.createElement("div");
+    updDrawer.setAttribute(UPDATE_DRAWER_ATTR, "1");
+    updDrawer.setAttribute("data-ag-no-i18n", "1");
+    updDrawer.style.padding = "0 12px 8px";
+    updDrawer.hidden = true;
 
     if (updateAnchor && updateAnchor.parentElement === card) {
       card.insertBefore(colorRow, updateAnchor);
       card.insertBefore(enRow, updateAnchor);
       card.insertBefore(zhRow, updateAnchor);
       card.insertBefore(updRow, updateAnchor);
+      card.insertBefore(updDrawer, updateAnchor);
     } else {
       card.appendChild(colorRow);
       card.appendChild(enRow);
       card.appendChild(zhRow);
       card.appendChild(updRow);
+      card.appendChild(updDrawer);
     }
     syncRowState();
     syncUpdateRow();
@@ -752,7 +802,7 @@
       obs.disconnect();
     } catch (e) {}
     if (rafId) cancelAnimationFrame(rafId);
-    document.querySelectorAll("[" + ROW_ATTR + "], [" + UPDATE_ROW_ATTR + "]").forEach((el) => el.remove());
+    document.querySelectorAll("[" + ROW_ATTR + "], [" + UPDATE_ROW_ATTR + "], [" + UPDATE_DRAWER_ATTR + "]").forEach((el) => el.remove());
     [COLOR_STYLE_ID, FONT_STYLE_ID].forEach((id) => {
       const st = document.getElementById(id);
       if (st) st.remove();
