@@ -1,16 +1,34 @@
+// @ag-claude-lite-version 1.1.0
+// __AG_CLAUDE_LITE_EXT__
 /**
- * user/custom.js — 在系统设置「外观界面」提供轻量级独立开关：
+ * user/custom.js — 在系统设置「外观界面」提供轻量级独立开关与远程热更新：
  * 1) 轻量配色：[ 原生 | Claude 暖白 ]（仅注入 :root 纯 CSS 变量，零重型选择器）
  * 2) 英文字体：[ 原生 | Anthropic ]
  * 3) 中文字体：[ 原生 | 霞鹜文楷 ]
+ * 4) 扩展热更新：支持界面内一键检查并热更新（免覆盖文件、免重启），以及 CLI --update
  */
 (function () {
+  const EXT_VERSION = "1.1.0";
+  const EXT_MARKER = "__AG_CLAUDE_LITE_EXT__";
+  const REPO_SLUG = "1662604037/antigravity-claude-lite-theme";
+  const REPO_BRANCH = "main";
+
   const KEY_COLOR = "ag_user_light_color";
   const KEY_EN = "ag_user_font_en";
   const KEY_ZH = "ag_user_font_zh";
+  const KEY_HOT_VER = "ag_claude_lite_hot_ver";
+  const KEY_HOT_CODE = "ag_claude_lite_hot_code";
+  const KEY_UPD_META = "ag_claude_lite_upd_meta";
+
   const COLOR_STYLE_ID = "ag-user-claude-colors-style";
   const FONT_STYLE_ID = "ag-user-anthropic-font-style";
   const ROW_ATTR = "data-ag-anthropic-font-row";
+  const UPDATE_ROW_ATTR = "data-ag-claude-lite-update-row";
+  const CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
+
+  const rawCtx = typeof ctx !== "undefined" ? ctx : null;
+  const rawBoot = typeof boot !== "undefined" ? boot : rawCtx;
+  const IS_HOT_EXEC = Boolean(rawCtx && rawCtx.__agClaudeLiteHotExec);
 
   function readStore(key) {
     try {
@@ -24,6 +42,102 @@
     try {
       Storage.prototype.setItem.call(localStorage, key, val);
     } catch (e) {}
+  }
+
+  function removeStore(key) {
+    try {
+      Storage.prototype.removeItem.call(localStorage, key);
+    } catch (e) {}
+  }
+
+  function compareVersions(a, b) {
+    const pa = String(a || "0.0.0").replace(/^v/i, "").split(".").map((n) => parseInt(n, 10) || 0);
+    const pb = String(b || "0.0.0").replace(/^v/i, "").split(".").map((n) => parseInt(n, 10) || 0);
+    const len = Math.max(pa.length, pb.length, 3);
+    for (let i = 0; i < len; i++) {
+      const va = pa[i] || 0;
+      const vb = pb[i] || 0;
+      if (va > vb) return 1;
+      if (va < vb) return -1;
+    }
+    return 0;
+  }
+
+  // 统一管理当前活跃实例的清理回调，保证热更新和基座热重载都能干净卸载
+  const rootRegistry =
+    !IS_HOT_EXEC
+      ? {
+          cleanups: [],
+          runCleanups() {
+            const list = rootRegistry.cleanups.splice(0, rootRegistry.cleanups.length);
+            for (let i = list.length - 1; i >= 0; i--) {
+              try {
+                list[i]();
+              } catch (e) {}
+            }
+          }
+        }
+      : null;
+
+  if (rootRegistry && rawCtx && typeof rawCtx.onCleanup === "function") {
+    rawCtx.onCleanup(() => rootRegistry.runCleanups());
+  }
+
+  function makeScopedCtx(registry) {
+    const base = rawCtx && typeof rawCtx === "object" ? rawCtx : {};
+    return Object.assign({}, base, {
+      __agClaudeLiteHotExec: true,
+      __agClaudeLiteRegistry: registry,
+      onCleanup(fn) {
+        if (typeof fn === "function") {
+          registry.cleanups.push(fn);
+        }
+      }
+    });
+  }
+
+  // 引导层：仅在顶层执行时检查 localStorage 中是否有更高版本的热更新代码
+  if (!IS_HOT_EXEC) {
+    const cachedVer = readStore(KEY_HOT_VER);
+    const cachedCode = readStore(KEY_HOT_CODE);
+    if (cachedVer && cachedCode) {
+      if (compareVersions(EXT_VERSION, cachedVer) >= 0) {
+        // 本地文件已更新到 >= 缓存版本，自动清理旧缓存
+        removeStore(KEY_HOT_VER);
+        removeStore(KEY_HOT_CODE);
+      } else if (cachedCode.includes(EXT_MARKER)) {
+        try {
+          const hotFn = new Function("ctx", "boot", cachedCode);
+          hotFn(makeScopedCtx(rootRegistry), rawBoot);
+          return;
+        } catch (err) {
+          console.warn("[Claude Lite] 热更新缓存执行失败，已自动回退到内置版本:", err);
+          rootRegistry.runCleanups();
+          removeStore(KEY_HOT_VER);
+          removeStore(KEY_HOT_CODE);
+        }
+      }
+    }
+  }
+
+  const activeRegistry =
+    (rawCtx && rawCtx.__agClaudeLiteRegistry) ||
+    rootRegistry || {
+      cleanups: [],
+      runCleanups() {
+        const list = this.cleanups.splice(0, this.cleanups.length);
+        for (let i = list.length - 1; i >= 0; i--) {
+          try {
+            list[i]();
+          } catch (e) {}
+        }
+      }
+    };
+
+  function registerCleanup(fn) {
+    if (typeof fn === "function") {
+      activeRegistry.cleanups.push(fn);
+    }
   }
 
   function getPrefs() {
@@ -223,6 +337,118 @@
     styleEl.textContent = parts.join("\n");
   }
 
+  // ── 远程热更新逻辑 ────────────────────────────────────────────────────────────
+  function readUpdateMeta() {
+    try {
+      const raw = readStore(KEY_UPD_META);
+      return raw ? JSON.parse(raw) : {};
+    } catch (e) {
+      return {};
+    }
+  }
+
+  function writeUpdateMeta(patch) {
+    const next = Object.assign(readUpdateMeta(), patch);
+    writeStore(KEY_UPD_META, JSON.stringify(next));
+    return next;
+  }
+
+  async function fetchWithFallback(relPath) {
+    const bust = "t=" + Date.now();
+    const urls = [
+      `https://raw.githubusercontent.com/${REPO_SLUG}/${REPO_BRANCH}/${relPath}?${bust}`,
+      `https://cdn.jsdelivr.net/gh/${REPO_SLUG}@${REPO_BRANCH}/${relPath}?${bust}`
+    ];
+    let lastErr = null;
+    for (const url of urls) {
+      const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+      const timer = ctrl ? setTimeout(() => ctrl.abort(), 6000) : 0;
+      try {
+        const res = await fetch(url, {
+          cache: "no-store",
+          signal: ctrl ? ctrl.signal : undefined
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return await res.text();
+      } catch (e) {
+        lastErr = e;
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+    }
+    throw lastErr || new Error("网络请求失败");
+  }
+
+  let updateBusy = false;
+  let updateStatusNote = "";
+
+  async function checkRemoteUpdate(silent = false) {
+    if (updateBusy) return;
+    updateBusy = true;
+    if (!silent) {
+      updateStatusNote = "正在检查更新…";
+      syncUpdateRow();
+    }
+    try {
+      const pkgText = await fetchWithFallback("package.json");
+      const pkg = JSON.parse(pkgText);
+      const latestVersion = String(pkg.version || "").trim();
+      if (!latestVersion) throw new Error("未解析到远端版本号");
+      writeUpdateMeta({
+        checkedAt: Date.now(),
+        latestVersion,
+        error: ""
+      });
+      if (compareVersions(latestVersion, EXT_VERSION) > 0) {
+        updateStatusNote = `发现新版本 v${latestVersion}（当前 v${EXT_VERSION}）`;
+      } else {
+        updateStatusNote = `已是最新版本 (v${EXT_VERSION})`;
+      }
+    } catch (err) {
+      const msg = err && err.message ? err.message : String(err);
+      writeUpdateMeta({ checkedAt: Date.now(), error: msg });
+      if (!silent) {
+        updateStatusNote = "直连检查受限，可使用终端命令一键热更新";
+      }
+    } finally {
+      updateBusy = false;
+      syncUpdateRow();
+    }
+  }
+
+  async function applyRemoteHotUpdate() {
+    if (updateBusy) return;
+    updateBusy = true;
+    updateStatusNote = "正在拉取并应用热更新…";
+    syncUpdateRow();
+    try {
+      const code = await fetchWithFallback("extension.js");
+      if (!code.includes(EXT_MARKER)) {
+        throw new Error("远端文件校验失败（缺少扩展标识）");
+      }
+      const verMatch = code.match(/@ag-claude-lite-version\s+([0-9]+\.[0-9]+\.[0-9]+[^\s]*)/);
+      const remoteVer = verMatch ? verMatch[1] : (readUpdateMeta().latestVersion || EXT_VERSION);
+
+      // 预编译验证语法无误
+      const compiled = new Function("ctx", "boot", code);
+
+      writeStore(KEY_HOT_VER, remoteVer);
+      writeStore(KEY_HOT_CODE, code);
+      writeUpdateMeta({ checkedAt: Date.now(), latestVersion: remoteVer, error: "" });
+
+      // 清理当前实例并立即热挂载新版本
+      activeRegistry.runCleanups();
+      compiled(makeScopedCtx(activeRegistry), rawBoot);
+      return;
+    } catch (err) {
+      const msg = err && err.message ? err.message : String(err);
+      updateStatusNote = `热更新失败: ${msg}`;
+    } finally {
+      updateBusy = false;
+      syncUpdateRow();
+    }
+  }
+
   function syncRowState() {
     const prefs = getPrefs();
     document.querySelectorAll("[" + ROW_ATTR + "]").forEach((row) => {
@@ -292,13 +518,143 @@
     return row;
   }
 
+  function makeActionBtn(label, primary, onClick) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = primary ? "ag-patch-update-btn ag-patch-update-btn--primary" : "ag-patch-update-btn";
+    b.textContent = label;
+    b.disabled = updateBusy;
+    b.style.padding = "4px 10px";
+    b.style.fontSize = "12px";
+    b.style.borderRadius = "6px";
+    b.style.border = primary ? "none" : "1px solid var(--border, rgba(128,128,128,0.25))";
+    b.style.cursor = updateBusy ? "default" : "pointer";
+    b.style.opacity = updateBusy ? "0.6" : "1";
+    b.style.background = primary ? "var(--primary, #D97757)" : "var(--background, #fff)";
+    b.style.color = primary ? "var(--primary-foreground, #fff)" : "var(--foreground, #111)";
+    b.addEventListener("click", (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      onClick();
+    });
+    return b;
+  }
+
+  function formatCheckTime(ts) {
+    if (!ts) return "";
+    const d = new Date(ts);
+    if (Number.isNaN(d.getTime())) return "";
+    const pad = (n) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  }
+
+  function syncUpdateRow() {
+    document.querySelectorAll("[" + UPDATE_ROW_ATTR + "]").forEach((row) => {
+      const badge = row.querySelector("[data-ag-cl-upd-badge]");
+      const desc = row.querySelector("[data-ag-cl-upd-desc]");
+      const actions = row.querySelector("[data-ag-cl-upd-actions]");
+      if (!desc || !actions) return;
+
+      const meta = readUpdateMeta();
+      const hasNew = meta.latestVersion && compareVersions(meta.latestVersion, EXT_VERSION) > 0;
+      const checkedStr = formatCheckTime(meta.checkedAt);
+
+      if (badge) {
+        if (hasNew) {
+          badge.className = "ag-patch-ver-badge is-available";
+          badge.textContent = `v${EXT_VERSION} → v${meta.latestVersion}`;
+        } else if (meta.latestVersion && !meta.error) {
+          badge.className = "ag-patch-ver-badge is-ok";
+          badge.textContent = IS_HOT_EXEC ? `v${EXT_VERSION} · 热更新已激活` : `v${EXT_VERSION} · 已是最新`;
+        } else {
+          badge.className = "ag-patch-ver-badge is-ok";
+          badge.textContent = IS_HOT_EXEC ? `v${EXT_VERSION} · 热更新` : `v${EXT_VERSION}`;
+        }
+      }
+
+      if (updateStatusNote) {
+        desc.textContent = updateStatusNote;
+      } else if (hasNew) {
+        desc.textContent = `发现新版本 v${meta.latestVersion} · 支持免重启一键热更新`;
+      } else if (checkedStr) {
+        desc.textContent = `上次检查：${checkedStr}`;
+      } else {
+        desc.textContent = "支持界面一键热更新或 CLI --update";
+      }
+
+      actions.textContent = "";
+      if (hasNew) {
+        actions.appendChild(makeActionBtn(updateBusy ? "更新中…" : "立即热更新", true, () => applyRemoteHotUpdate()));
+      }
+      actions.appendChild(makeActionBtn(updateBusy ? "检查中…" : "检查更新", false, () => checkRemoteUpdate(false)));
+      if (meta.error) {
+        actions.appendChild(
+          makeActionBtn("复制 CLI 命令", false, () => {
+            const cmd = "node ~/.gemini/antigravity/theme-patch/user/claude-lite-update.mjs";
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+              navigator.clipboard.writeText(cmd).then(() => {
+                updateStatusNote = "已复制命令，在终端执行即可 2.5s 热更新";
+                syncUpdateRow();
+              }).catch(() => {});
+            }
+          })
+        );
+      }
+    });
+  }
+
+  function buildUpdateRow(anchorRow) {
+    const row = document.createElement("div");
+    row.setAttribute(UPDATE_ROW_ATTR, "1");
+    row.setAttribute("data-ag-no-i18n", "1");
+    row.className = anchorRow.className || "py-2 px-3 w-full bg-transparent flex justify-between gap-4 items-center";
+
+    const leftCol = document.createElement("div");
+    leftCol.className = "flex-1 flex flex-col gap-0.5";
+
+    const titleWrap = document.createElement("div");
+    titleWrap.className = "ag-patch-update-title-wrap";
+    titleWrap.style.display = "flex";
+    titleWrap.style.alignItems = "center";
+    titleWrap.style.flexWrap = "wrap";
+    titleWrap.style.gap = "7px";
+
+    const titleSpan = document.createElement("span");
+    titleSpan.textContent = "Claude 轻量扩展";
+
+    const badge = document.createElement("span");
+    badge.setAttribute("data-ag-cl-upd-badge", "1");
+    badge.className = "ag-patch-ver-badge is-ok";
+    badge.textContent = `v${EXT_VERSION}`;
+
+    titleWrap.appendChild(titleSpan);
+    titleWrap.appendChild(badge);
+
+    const descSpan = document.createElement("span");
+    descSpan.setAttribute("data-ag-cl-upd-desc", "1");
+    descSpan.className = "ag-patch-update-desc";
+    descSpan.style.fontSize = "12px";
+    descSpan.style.opacity = "0.72";
+    leftCol.appendChild(titleWrap);
+    leftCol.appendChild(descSpan);
+
+    const rightCol = document.createElement("div");
+    rightCol.setAttribute("data-ag-cl-upd-actions", "1");
+    rightCol.className = "shrink-0 flex items-center gap-2";
+
+    row.appendChild(leftCol);
+    row.appendChild(rightCol);
+    return row;
+  }
+
   function ensureSettingsRows() {
     let anchorRow =
       document.querySelector("[data-ag-lang-row=\"1\"]") ||
       document.querySelector("[data-ag-sys-follow-row=\"1\"]");
     if (!anchorRow) {
-      const tg = document.querySelector(".agy-card [data-ag-theme-toggle-group=\"1\"]") ||
-                 document.querySelector(".agy-card [data-slot=\"toggle-group\"]");
+      const tg =
+        document.querySelector(".agy-card [data-ag-theme-toggle-group=\"1\"]") ||
+        document.querySelector(".agy-card [data-slot=\"toggle-group\"]");
       if (tg) anchorRow = tg.closest(".agy-card > div");
     }
     if (!anchorRow || !anchorRow.parentElement) return;
@@ -327,22 +683,32 @@
       "切换全局中文字体（不影响英文）",
       [["native", "原生"], ["wenkai", "霞鹜文楷"]]
     );
+    const updRow = buildUpdateRow(anchorRow);
 
     if (updateAnchor && updateAnchor.parentElement === card) {
       card.insertBefore(colorRow, updateAnchor);
       card.insertBefore(enRow, updateAnchor);
       card.insertBefore(zhRow, updateAnchor);
+      card.insertBefore(updRow, updateAnchor);
     } else {
       card.appendChild(colorRow);
       card.appendChild(enRow);
       card.appendChild(zhRow);
+      card.appendChild(updRow);
     }
     syncRowState();
+    syncUpdateRow();
   }
 
   applyColorStyle();
   applyFontStyle();
   ensureSettingsRows();
+
+  // 每 24 小时后台静默检查一次（不阻塞渲染）
+  const meta = readUpdateMeta();
+  if (!meta.checkedAt || Date.now() - meta.checkedAt > CHECK_INTERVAL_MS) {
+    setTimeout(() => checkRemoteUpdate(true), 3000);
+  }
 
   let rafId = 0;
   const obs = new MutationObserver(() => {
@@ -356,15 +722,15 @@
     obs.observe(document.body, { childList: true, subtree: true });
   }
 
-  if (typeof ctx !== "undefined" && typeof ctx.onCleanup === "function") {
-    ctx.onCleanup(() => {
-      try { obs.disconnect(); } catch (e) {}
-      if (rafId) cancelAnimationFrame(rafId);
-      document.querySelectorAll("[" + ROW_ATTR + "]").forEach((el) => el.remove());
-      [COLOR_STYLE_ID, FONT_STYLE_ID].forEach((id) => {
-        const st = document.getElementById(id);
-        if (st) st.remove();
-      });
+  registerCleanup(() => {
+    try {
+      obs.disconnect();
+    } catch (e) {}
+    if (rafId) cancelAnimationFrame(rafId);
+    document.querySelectorAll("[" + ROW_ATTR + "], [" + UPDATE_ROW_ATTR + "]").forEach((el) => el.remove());
+    [COLOR_STYLE_ID, FONT_STYLE_ID].forEach((id) => {
+      const st = document.getElementById(id);
+      if (st) st.remove();
     });
-  }
+  });
 })();

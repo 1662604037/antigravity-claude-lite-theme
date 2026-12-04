@@ -4,7 +4,12 @@ import path from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const REPO_SLUG = "1662604037/antigravity-claude-lite-theme";
+const REPO_BRANCH = "main";
+const EXT_MARKER = "__AG_CLAUDE_LITE_EXT__";
+
+const scriptPath = process.argv[1] && process.argv[1] !== "-" ? fileURLToPath(import.meta.url) : "";
+const __dirname = scriptPath ? path.dirname(scriptPath) : process.cwd();
 const args = new Set(process.argv.slice(2));
 
 const PATCH_DIR = path.join(os.homedir(), ".gemini", "antigravity", "theme-patch");
@@ -12,6 +17,7 @@ const USER_DIR = path.join(PATCH_DIR, "user");
 const CONFIG_PATH = path.join(USER_DIR, "config.json");
 const CUSTOM_JS_PATH = path.join(USER_DIR, "custom.js");
 const CUSTOM_CSS_PATH = path.join(USER_DIR, "custom.css");
+const UPDATER_PATH = path.join(USER_DIR, "claude-lite-update.mjs");
 const SRC_EXT_PATH = path.join(__dirname, "extension.js");
 
 const EXT_BEGIN = "// __AG_CLAUDE_LITE_BEGIN__";
@@ -49,23 +55,33 @@ function runVerifyIfPresent() {
   }
 }
 
-function install() {
-  ensurePatchInstalled();
-
-  // 1. Update user/config.json: keep user/default preset untouched, only ensure customJs is enabled
-  let cfg = {};
-  if (fs.existsSync(CONFIG_PATH)) {
-    cfg = JSON.parse(fs.readFileSync(CONFIG_PATH, "utf8"));
+async function fetchTextWithFallback(relPath) {
+  const bust = `t=${Date.now()}`;
+  const urls = [
+    `https://raw.githubusercontent.com/${REPO_SLUG}/${REPO_BRANCH}/${relPath}?${bust}`,
+    `https://cdn.jsdelivr.net/gh/${REPO_SLUG}@${REPO_BRANCH}/${relPath}?${bust}`
+  ];
+  let lastErr = null;
+  for (const url of urls) {
+    try {
+      const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return await res.text();
+    } catch (err) {
+      lastErr = err;
+    }
   }
-  cfg.enabled = true;
-  cfg.modules = cfg.modules || {};
-  cfg.modules.customJs = true;
-  fs.writeFileSync(CONFIG_PATH, JSON.stringify(cfg, null, 2) + "\n", "utf8");
-  console.log(`[Config] 已确保 ${CONFIG_PATH} 中 customJs 已启用（保留原有 preset 与模块配置）`);
+  throw lastErr || new Error("远程拉取失败");
+}
 
-  // 2. Write extension.js into user/custom.js (preserving outside blocks if any)
-  const extBody = fs.readFileSync(SRC_EXT_PATH, "utf8").trim();
-  const wrapped = `${EXT_BEGIN}\n${extBody}\n${EXT_END}\n`;
+function parseExtVersion(code) {
+  const m = String(code || "").match(/@ag-claude-lite-version\s+([0-9]+\.[0-9]+\.[0-9]+[^\s]*)/);
+  return m ? m[1] : "unknown";
+}
+
+function writeExtensionToCustomJs(extBody) {
+  const trimmed = extBody.trim();
+  const wrapped = `${EXT_BEGIN}\n${trimmed}\n${EXT_END}\n`;
 
   if (fs.existsSync(CUSTOM_JS_PATH)) {
     const existing = fs.readFileSync(CUSTOM_JS_PATH, "utf8");
@@ -85,9 +101,59 @@ function install() {
   } else {
     fs.writeFileSync(CUSTOM_JS_PATH, wrapped, "utf8");
   }
-  console.log(`[CustomJS] 已写入 ${CUSTOM_JS_PATH}`);
+  console.log(`[CustomJS] 已写入 ${CUSTOM_JS_PATH} (v${parseExtVersion(trimmed)})`);
+}
 
-  // 3. Ensure user/custom.css doesn't hold stale heavy overrides
+function ensureConfigEnabled() {
+  let cfg = {};
+  if (fs.existsSync(CONFIG_PATH)) {
+    cfg = JSON.parse(fs.readFileSync(CONFIG_PATH, "utf8"));
+  }
+  cfg.enabled = true;
+  cfg.modules = cfg.modules || {};
+  cfg.modules.customJs = true;
+  fs.writeFileSync(CONFIG_PATH, JSON.stringify(cfg, null, 2) + "\n", "utf8");
+  console.log(`[Config] 已确保 ${CONFIG_PATH} 中 customJs 已启用（保留原有 preset 与模块配置）`);
+}
+
+function writeStandaloneUpdater() {
+  if (!scriptPath || !fs.existsSync(scriptPath)) return;
+  try {
+    fs.copyFileSync(scriptPath, UPDATER_PATH);
+    console.log(`[Updater] 已同步独立热更新脚本至 ${UPDATER_PATH}`);
+  } catch (err) {
+    console.warn("[Updater] 写入独立更新脚本失败:", err.message);
+  }
+}
+
+async function install(fromRemote = false) {
+  ensurePatchInstalled();
+  ensureConfigEnabled();
+
+  let extBody = "";
+  if (fromRemote || !fs.existsSync(SRC_EXT_PATH)) {
+    console.log(`[Update] 正在从 GitHub/jsDelivr 拉取最新 extension.js (${REPO_SLUG}@${REPO_BRANCH})...`);
+    extBody = await fetchTextWithFallback("extension.js");
+    if (!extBody.includes(EXT_MARKER)) {
+      throw new Error("拉取的 extension.js 未通过标识校验，已中止写入。");
+    }
+  } else {
+    extBody = fs.readFileSync(SRC_EXT_PATH, "utf8");
+  }
+
+  writeExtensionToCustomJs(extBody);
+
+  if (fromRemote && scriptPath && path.resolve(scriptPath) === path.resolve(UPDATER_PATH)) {
+    try {
+      const latestInstaller = await fetchTextWithFallback("install.mjs");
+      if (latestInstaller.includes(EXT_MARKER)) {
+        fs.writeFileSync(UPDATER_PATH, latestInstaller, "utf8");
+      }
+    } catch (_) {}
+  } else {
+    writeStandaloneUpdater();
+  }
+
   if (fs.existsSync(CUSTOM_CSS_PATH)) {
     const css = fs.readFileSync(CUSTOM_CSS_PATH, "utf8");
     if (css.includes("__AG_PDF_ISOLATION__")) {
@@ -96,10 +162,11 @@ function install() {
   }
 
   runVerifyIfPresent();
-  console.log("\n[Done] 安装完成！请在 Antigravity「系统设置 → 外观界面」查看三个独立开关：");
+  console.log("\n[Done] 完成！已触发基座热重载（无需重启 Antigravity），设置面板新增：");
   console.log("  - 轻量配色：[ 原生 | Claude 暖白 ]");
   console.log("  - 英文字体：[ 原生 | Anthropic ]");
   console.log("  - 中文字体：[ 原生 | 霞鹜文楷 ]");
+  console.log("  - 扩展热更新：支持界面内「检查更新 / 立即热更新」及 CLI `--update`");
 }
 
 function uninstall() {
@@ -120,13 +187,21 @@ function uninstall() {
       console.log(`[Uninstall] 已清空 ${CUSTOM_JS_PATH}`);
     }
   }
+  if (fs.existsSync(UPDATER_PATH)) {
+    fs.unlinkSync(UPDATER_PATH);
+    console.log(`[Uninstall] 已移除 ${UPDATER_PATH}`);
+  }
   runVerifyIfPresent();
 }
+
+const isStandaloneUpdater = scriptPath && path.basename(scriptPath) === "claude-lite-update.mjs";
 
 if (args.has("--fonts")) {
   installFonts();
 } else if (args.has("--uninstall")) {
   uninstall();
+} else if (args.has("--update") || isStandaloneUpdater) {
+  await install(true);
 } else {
-  install();
+  await install(false);
 }

@@ -18,6 +18,9 @@
    - 全局切换为 `Anthropic Serif`（正文/UI）与 `Anthropic Mono`（代码/等宽），不干扰中文。
 3. **中文字体**：`[ 原生 | 霞鹜文楷 ]`
    - 通过 CSS `unicode-range` 仅作用于中文字符与中文标点，全局切换为 `LXGW WenKai GB` / `LXGW WenKai Mono GB`，与 `Anthropic Serif` 气质高度契合，不干扰英文。
+4. **远程热更新（免覆盖、免重启）**：
+   - **界面内热更新**：设置面板新增「Claude 轻量扩展」版本行，支持点击「检查更新 → 立即热更新」，直接从 GitHub / jsDelivr 拉取最新 `extension.js` 并就地卸载旧版、热挂载新版（24 小时后台静默检查一次）。
+   - **命令行一键热更新**：若受网络环境或页面策略限制无法前端直连，运行 `node install.mjs --update` 或独立脚本 `node ~/.gemini/antigravity/theme-patch/user/claude-lite-update.mjs`，写入 `user/custom.js` 后由船板基座在 2.5 秒内自动热重载。
 
 ## 前置条件
 
@@ -32,13 +35,18 @@
 ## 安装与卸载
 
 ```bash
-# 1. 安装（自动配置 preset: "native" 并写入 user/custom.js，触发热重载）
+# 1. 安装（自动配置 customJs 并写入 user/custom.js，触发热重载）
 node install.mjs
 
-# 2. 安装霞鹜文楷字体（macOS）
+# 2. 远程热更新（免下载覆盖、免重启 Antigravity）
+node install.mjs --update
+# 或者在任意目录运行安装时同步生成的独立更新脚本：
+node ~/.gemini/antigravity/theme-patch/user/claude-lite-update.mjs
+
+# 3. 安装霞鹜文楷字体（macOS）
 node install.mjs --fonts
 
-# 3. 卸载（干净移除扩展代码并热重载）
+# 4. 卸载（干净移除扩展代码并热重载）
 node install.mjs --uninstall
 ```
 
