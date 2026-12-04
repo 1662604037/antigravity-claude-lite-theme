@@ -1,4 +1,4 @@
-// @ag-claude-lite-version 1.1.0
+// @ag-claude-lite-version 1.1.1
 // __AG_CLAUDE_LITE_EXT__
 /**
  * user/custom.js — 在系统设置「外观界面」提供轻量级独立开关与远程热更新：
@@ -8,7 +8,7 @@
  * 4) 扩展热更新：支持界面内一键检查并热更新（免覆盖文件、免重启），以及 CLI --update
  */
 (function () {
-  const EXT_VERSION = "1.1.0";
+  const EXT_VERSION = "1.1.1";
   const EXT_MARKER = "__AG_CLAUDE_LITE_EXT__";
   const REPO_SLUG = "1662604037/antigravity-claude-lite-theme";
   const REPO_BRANCH = "main";
@@ -29,6 +29,7 @@
   const rawCtx = typeof ctx !== "undefined" ? ctx : null;
   const rawBoot = typeof boot !== "undefined" ? boot : rawCtx;
   const IS_HOT_EXEC = Boolean(rawCtx && rawCtx.__agClaudeLiteHotExec);
+  const IS_SUBFRAME = typeof window !== "undefined" && window.top !== window;
 
   function readStore(key) {
     try {
@@ -210,6 +211,8 @@
       "  border: 2px solid #DFAC98 !important;",
       "  background-color: #FFFFFF !important;",
       "  box-shadow: 0 2px 8px -2px rgba(60, 20, 15, 0.05) !important;",
+      "}",
+      "html:not([data-ag-theme-mode=\"dark\"]):not(.dark) :is(#antigravity\\.agentSidePanelInputBox, .surface-composer:not(.agy-floating-composer-pill)) {",
       "  padding: 0 !important;",
       "}",
       "html:not([data-ag-theme-mode=\"dark\"]):not(.dark) :is(#antigravity\\.agentSidePanelInputBox, .surface-composer):hover:not(:focus-within) {",
@@ -249,7 +252,7 @@
       "  padding: 0.06em 0.35em !important;",
       "  color: #1F1E1D !important;",
       "}",
-      "html:not([data-ag-theme-mode=\"dark\"]):not(.dark) :is([data-markdown-root], .prose, .markdown) :is(a, a span, [data-uri^=\"file:\"], [data-uri^=\"file:\"] span, [data-uri^=\"vscode-\"], [data-uri^=\"vscode-\"] span) {",
+      "html:not([data-ag-theme-mode=\"dark\"]):not(.dark) :is([data-markdown-root], .prose, .markdown) :is(a, a span, [data-uri^=\"file:\"], [data-uri^=\"file:\"] span, [data-uri^=\"vscode-\"], [data-uri^=\"vscode-\"] span, a.inline-pill[href^=\"file:\"], a.inline-pill[href^=\"file:\"] span, a.inline-pill[href^=\"vscode-\"], a.inline-pill[href^=\"vscode-\"] span) {",
       "  color: #B85E43 !important;",
       "  text-decoration-color: rgba(184, 94, 67, 0.45) !important;",
       "}",
@@ -323,13 +326,13 @@
       "  --editor-font-family: var(--font-mono) !important;",
       "  --default-mono-font-family: var(--font-mono) !important;",
       "}",
-      "html, body, body[data-agy-font], button, select, nav, header, aside, input, textarea {",
+      "html, body, body[data-agy-font], button, select, nav, header, aside, input:not(.font-mono), textarea:not(.font-mono) {",
       "  font-family: var(--font-sans) !important;",
       "}",
       "[data-markdown-root], [data-testid=\"user-message-content\"], .agy-user-bubble {",
       "  font-family: var(--font-sans) !important;",
       "}",
-      "code, pre, kbd, samp, .font-mono, :is([data-markdown-root], .select-text) :is(code, pre, kbd, samp, .font-mono) {",
+      "code, pre, kbd, samp, .font-mono, .monaco-editor input, .monaco-editor textarea, :is([data-markdown-root], .select-text) :is(code, pre, kbd, samp, .font-mono) {",
       "  font-family: var(--font-mono) !important;",
       "}"
     );
@@ -524,14 +527,8 @@
     b.className = primary ? "ag-patch-update-btn ag-patch-update-btn--primary" : "ag-patch-update-btn";
     b.textContent = label;
     b.disabled = updateBusy;
-    b.style.padding = "4px 10px";
-    b.style.fontSize = "12px";
-    b.style.borderRadius = "6px";
-    b.style.border = primary ? "none" : "1px solid var(--border, rgba(128,128,128,0.25))";
     b.style.cursor = updateBusy ? "default" : "pointer";
     b.style.opacity = updateBusy ? "0.6" : "1";
-    b.style.background = primary ? "var(--primary, #D97757)" : "var(--background, #fff)";
-    b.style.color = primary ? "var(--primary-foreground, #fff)" : "var(--foreground, #111)";
     b.addEventListener("click", (ev) => {
       ev.preventDefault();
       ev.stopPropagation();
@@ -702,6 +699,17 @@
 
   applyColorStyle();
   applyFontStyle();
+
+  if (IS_SUBFRAME) {
+    registerCleanup(() => {
+      [COLOR_STYLE_ID, FONT_STYLE_ID].forEach((id) => {
+        const st = document.getElementById(id);
+        if (st) st.remove();
+      });
+    });
+    return;
+  }
+
   ensureSettingsRows();
 
   // 每 24 小时后台静默检查一次（不阻塞渲染）
@@ -711,8 +719,9 @@
   }
 
   let rafId = 0;
+  const agyCards = document.getElementsByClassName("agy-card");
   const obs = new MutationObserver(() => {
-    if (rafId) return;
+    if (agyCards.length === 0 || rafId) return;
     rafId = requestAnimationFrame(() => {
       rafId = 0;
       ensureSettingsRows();

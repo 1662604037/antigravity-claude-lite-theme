@@ -1,6 +1,6 @@
 {
   "name": "antigravity-claude-lite-theme",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Lightweight Claude warm-paper theme & split EN/CJK font toggles (Anthropic Serif/Mono + LXGW WenKai GB) for chuanban-antigravity-theme-patch.",
   "type": "module",
   "scripts": {
