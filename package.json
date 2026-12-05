@@ -1,9 +1,9 @@
 {
   "name": "antigravity-claude-lite-theme",
-  "version": "1.1.3",
+  "version": "1.1.4",
   "changelog": [
-    "新增更新日志查看：发现新版本或检查更新后可点击「更新说明」展开改动列表",
-    "适配基座 v6.3.2 侧栏配额/周限额卡片与详情弹窗字体"
+    "新增扩展总开关（关闭 / 开启）：关闭后立即移除全部配色与字体样式并隐藏子选项，恢复完全原生外观",
+    "保留关闭前的配色与字体偏好，重新开启总开关即可无损恢复"
   ],
   "description": "Lightweight Claude warm-paper theme & split EN/CJK font toggles (Anthropic Serif/Mono + LXGW WenKai GB) for chuanban-antigravity-theme-patch.",
   "type": "module",

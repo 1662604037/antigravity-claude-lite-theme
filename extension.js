@@ -1,18 +1,20 @@
-// @ag-claude-lite-version 1.1.3
+// @ag-claude-lite-version 1.1.4
 // __AG_CLAUDE_LITE_EXT__
 /**
  * user/custom.js — 在系统设置「外观界面」提供轻量级独立开关与远程热更新：
+ * 0) 总开关：[ 关闭 | 开启 ]（关闭后完全停用本扩展，恢复原生外观）
  * 1) 轻量配色：[ 原生 | Claude 暖白 ]（仅注入 :root 纯 CSS 变量，零重型选择器）
  * 2) 英文字体：[ 原生 | Anthropic ]
  * 3) 中文字体：[ 原生 | 霞鹜文楷 ]
  * 4) 扩展热更新：支持界面内一键检查并热更新（免覆盖文件、免重启），以及 CLI --update
  */
 (function () {
-  const EXT_VERSION = "1.1.3";
+  const EXT_VERSION = "1.1.4";
   const EXT_MARKER = "__AG_CLAUDE_LITE_EXT__";
   const REPO_SLUG = "1662604037/antigravity-claude-lite-theme";
   const REPO_BRANCH = "main";
 
+  const KEY_ENABLED = "ag_claude_lite_enabled";
   const KEY_COLOR = "ag_user_light_color";
   const KEY_EN = "ag_user_font_en";
   const KEY_ZH = "ag_user_font_zh";
@@ -142,8 +144,13 @@
     }
   }
 
+  function isEnabled() {
+    return readStore(KEY_ENABLED) !== "off";
+  }
+
   function getPrefs() {
     return {
+      enabled: isEnabled() ? "on" : "off",
       color: readStore(KEY_COLOR) || "claude",
       en: readStore(KEY_EN) || "anthropic",
       zh: readStore(KEY_ZH) || "wenkai"
@@ -151,9 +158,20 @@
   }
 
   function setPref(kind, val) {
-    const keyMap = { color: KEY_COLOR, en: KEY_EN, zh: KEY_ZH };
+    const keyMap = { enabled: KEY_ENABLED, color: KEY_COLOR, en: KEY_EN, zh: KEY_ZH };
     writeStore(keyMap[kind], val);
-    if (kind === "color") {
+    if (kind === "enabled") {
+      applyColorStyle();
+      applyFontStyle();
+      if (val === "on") {
+        const meta = readUpdateMeta();
+        if (!meta.checkedAt || Date.now() - meta.checkedAt > CHECK_INTERVAL_MS) {
+          setTimeout(() => {
+            if (isEnabled()) checkRemoteUpdate(true);
+          }, 3000);
+        }
+      }
+    } else if (kind === "color") {
       applyColorStyle();
     } else {
       applyFontStyle();
@@ -162,9 +180,9 @@
   }
 
   function applyColorStyle() {
-    const { color } = getPrefs();
+    const { enabled, color } = getPrefs();
     let styleEl = document.getElementById(COLOR_STYLE_ID);
-    if (color === "native") {
+    if (enabled === "off" || color === "native") {
       if (styleEl) styleEl.remove();
       return;
     }
@@ -266,9 +284,9 @@
   }
 
   function applyFontStyle() {
-    const { en, zh } = getPrefs();
+    const { enabled, en, zh } = getPrefs();
     let styleEl = document.getElementById(FONT_STYLE_ID);
-    if (en === "native" && zh === "native") {
+    if (enabled === "off" || (en === "native" && zh === "native")) {
       if (styleEl) styleEl.remove();
       return;
     }
@@ -478,8 +496,19 @@
 
   function syncRowState() {
     const prefs = getPrefs();
+    const off = prefs.enabled === "off";
     document.querySelectorAll("[" + ROW_ATTR + "]").forEach((row) => {
       const kind = row.getAttribute("data-ag-font-kind");
+      if (kind !== "enabled") {
+        row.hidden = off;
+      } else {
+        const desc = row.querySelector("[data-ag-cl-desc]");
+        if (desc) {
+          desc.textContent = off
+            ? "已停用：已移除全部样式与字体注入，当前为完全原生外观"
+            : "开启后按下方配置生效；关闭后相当于未安装本扩展，完全原生";
+        }
+      }
       const current = prefs[kind];
       row.querySelectorAll("[data-ag-af-val]").forEach((btn) => {
         const active = btn.getAttribute("data-ag-af-val") === current;
@@ -489,6 +518,16 @@
         btn.style.boxShadow = active ? "0 1px 2px rgba(0,0,0,0.08)" : "none";
       });
     });
+    document.querySelectorAll("[" + UPDATE_ROW_ATTR + "]").forEach((row) => {
+      row.hidden = off;
+    });
+    if (off) {
+      document.querySelectorAll("[" + UPDATE_DRAWER_ATTR + "]").forEach((drawer) => {
+        drawer.hidden = true;
+      });
+    } else {
+      syncUpdateRow();
+    }
   }
 
   function buildOptionRow(anchorRow, kind, title, desc, options) {
@@ -503,6 +542,7 @@
     const titleSpan = document.createElement("span");
     titleSpan.textContent = title;
     const descSpan = document.createElement("span");
+    descSpan.setAttribute("data-ag-cl-desc", "1");
     descSpan.style.fontSize = "12px";
     descSpan.style.opacity = "0.72";
     descSpan.textContent = desc;
@@ -715,9 +755,16 @@
     }
     if (!anchorRow || !anchorRow.parentElement) return;
     const card = anchorRow.parentElement;
-    if (card.querySelector("[" + ROW_ATTR + "=\"color\"]")) return;
+    if (card.querySelector("[" + ROW_ATTR + "=\"enabled\"]")) return;
 
     const updateAnchor = card.querySelector("[data-ag-patch-update-row=\"1\"], [data-ag-patch-update-drawer=\"1\"]");
+    const masterRow = buildOptionRow(
+      anchorRow,
+      "enabled",
+      "Claude 轻量扩展",
+      "",
+      [["off", "关闭"], ["on", "开启"]]
+    );
     const colorRow = buildOptionRow(
       anchorRow,
       "color",
@@ -747,12 +794,14 @@
     updDrawer.hidden = true;
 
     if (updateAnchor && updateAnchor.parentElement === card) {
+      card.insertBefore(masterRow, updateAnchor);
       card.insertBefore(colorRow, updateAnchor);
       card.insertBefore(enRow, updateAnchor);
       card.insertBefore(zhRow, updateAnchor);
       card.insertBefore(updRow, updateAnchor);
       card.insertBefore(updDrawer, updateAnchor);
     } else {
+      card.appendChild(masterRow);
       card.appendChild(colorRow);
       card.appendChild(enRow);
       card.appendChild(zhRow);
@@ -779,9 +828,13 @@
   ensureSettingsRows();
 
   // 每 24 小时后台静默检查一次（不阻塞渲染）
-  const meta = readUpdateMeta();
-  if (!meta.checkedAt || Date.now() - meta.checkedAt > CHECK_INTERVAL_MS) {
-    setTimeout(() => checkRemoteUpdate(true), 3000);
+  if (isEnabled()) {
+    const meta = readUpdateMeta();
+    if (!meta.checkedAt || Date.now() - meta.checkedAt > CHECK_INTERVAL_MS) {
+      setTimeout(() => {
+        if (isEnabled()) checkRemoteUpdate(true);
+      }, 3000);
+    }
   }
 
   let rafId = 0;
