@@ -1,15 +1,15 @@
-// @ag-claude-lite-version 1.1.4
+// @ag-claude-lite-version 1.1.5
 // __AG_CLAUDE_LITE_EXT__
 /**
  * user/custom.js — 在系统设置「外观界面」提供轻量级独立开关与远程热更新：
  * 0) 总开关：[ 关闭 | 开启 ]（关闭后完全停用本扩展，恢复原生外观）
  * 1) 轻量配色：[ 原生 | Claude 暖白 ]（仅注入 :root 纯 CSS 变量，零重型选择器）
  * 2) 英文字体：[ 原生 | Anthropic ]
- * 3) 中文字体：[ 原生 | 霞鹜文楷 ]
+ * 3) 中文字体：[ 原生 | 霞鹜文楷 | 宋体 ]
  * 4) 扩展热更新：支持界面内一键检查并热更新（免覆盖文件、免重启），以及 CLI --update
  */
 (function () {
-  const EXT_VERSION = "1.1.4";
+  const EXT_VERSION = "1.1.5";
   const EXT_MARKER = "__AG_CLAUDE_LITE_EXT__";
   const REPO_SLUG = "1662604037/antigravity-claude-lite-theme";
   const REPO_BRANCH = "main";
@@ -149,11 +149,14 @@
   }
 
   function getPrefs() {
+    const color = readStore(KEY_COLOR);
+    const en = readStore(KEY_EN);
+    const zh = readStore(KEY_ZH);
     return {
       enabled: isEnabled() ? "on" : "off",
-      color: readStore(KEY_COLOR) || "claude",
-      en: readStore(KEY_EN) || "anthropic",
-      zh: readStore(KEY_ZH) || "wenkai"
+      color: color === "native" || color === "claude" ? color : "claude",
+      en: en === "native" || en === "anthropic" ? en : "anthropic",
+      zh: zh === "native" || zh === "wenkai" || zh === "songti" ? zh : "wenkai"
     };
   }
 
@@ -206,13 +209,13 @@
       "  --shell: #F7F5F0 !important;",
       "  --sidebar-secondary: #ECE9E1 !important;",
       "  --sidebar-muted: #F2EFE7 !important;",
-      "  --sidebar-border: rgba(0, 0, 0, 0.22) !important;",
-      "  --border: rgba(0, 0, 0, 0.22) !important;",
+      "  --sidebar-border: rgba(31, 30, 29, 0.12) !important;",
+      "  --border: rgba(31, 30, 29, 0.12) !important;",
       "  --vscode-sideBar-background: #F7F5F0 !important;",
       "  --card: #FFFFFF !important;",
-      "  --card-border: rgba(0, 0, 0, 0.22) !important;",
-      "  --card-edge: rgba(0, 0, 0, 0.22) !important;",
-      "  --sash-line: rgba(0, 0, 0, 0.22) !important;",
+      "  --card-border: rgba(31, 30, 29, 0.12) !important;",
+      "  --card-edge: rgba(31, 30, 29, 0.12) !important;",
+      "  --sash-line: rgba(31, 30, 29, 0.12) !important;",
       "  --secondary-foreground: #0A0A0A !important;",
       "  --muted-foreground: #5C5852 !important;",
       "  --onyx-frame: #ECE9E1 !important;",
@@ -221,10 +224,21 @@
       "  --onyx-selected: #ECE9E1 !important;",
       "  --onyx-key: #FFFFFF !important;",
       "  --glass: #F9F7F2 !important;",
-      "  --glass-border: rgba(0, 0, 0, 0.22) !important;",
+      "  --glass-border: rgba(31, 30, 29, 0.12) !important;",
       "  --glass-highlight: transparent !important;",
       "  --home-glow: transparent !important;",
       "  --code-foreground: #262422 !important;",
+      "  --link: #B85E43 !important;",
+      "}",
+      "html:not([data-ag-theme-mode=\"dark\"]):not(.dark) .agy-card[data-ag-appearance-card=\"1\"] {",
+      "  --ag-plugin-box-border: rgba(31, 30, 29, 0.13) !important;",
+      "  --ag-plugin-box-divider: rgba(31, 30, 29, 0.07) !important;",
+      "  --ag-plugin-box-bg: rgba(247, 245, 240, 0.42) !important;",
+      "}",
+      "html:not([data-ag-theme-mode=\"dark\"]):not(.dark) .agy-card[data-ag-appearance-card=\"1\"] .ag-patch-ver-badge.is-ok {",
+      "  border-color: rgba(217, 119, 87, 0.28) !important;",
+      "  background: rgba(217, 119, 87, 0.10) !important;",
+      "  color: #B85E43 !important;",
       "}",
       "html:not([data-ag-theme-mode=\"dark\"]):not(.dark) :is(#antigravity\\.agentSidePanelInputBox, .surface-composer) {",
       "  border: 2px solid #DFAC98 !important;",
@@ -296,6 +310,7 @@
       (document.head || document.documentElement).appendChild(styleEl);
     }
 
+    const CJK_RANGE = "U+2E80-2EFF, U+3000-303F, U+3400-4DBF, U+4E00-9FFF, U+F900-FAFF, U+FF00-FFEF";
     const parts = [];
     if (zh === "wenkai") {
       parts.push(
@@ -303,26 +318,41 @@
         "  font-family: \"AgUserCJK\";",
         "  src: local(\"LXGW WenKai GB\"), local(\"LXGWWenKaiGB-Regular\");",
         "  font-weight: 100 499;",
-        "  unicode-range: U+2E80-2EFF, U+3000-303F, U+3400-4DBF, U+4E00-9FFF, U+F900-FAFF, U+FF00-FFEF;",
+        "  unicode-range: " + CJK_RANGE + ";",
         "}",
         "@font-face {",
         "  font-family: \"AgUserCJK\";",
         "  src: local(\"LXGW WenKai GB Medium\"), local(\"LXGWWenKaiGB-Medium\"), local(\"LXGW WenKai GB\");",
         "  font-weight: 500 900;",
-        "  unicode-range: U+2E80-2EFF, U+3000-303F, U+3400-4DBF, U+4E00-9FFF, U+F900-FAFF, U+FF00-FFEF;",
+        "  unicode-range: " + CJK_RANGE + ";",
         "}",
         "@font-face {",
         "  font-family: \"AgUserCJKMono\";",
         "  src: local(\"LXGW WenKai Mono GB\"), local(\"LXGWWenKaiMonoGB-Regular\");",
         "  font-weight: 100 900;",
-        "  unicode-range: U+2E80-2EFF, U+3000-303F, U+3400-4DBF, U+4E00-9FFF, U+F900-FAFF, U+FF00-FFEF;",
+        "  unicode-range: " + CJK_RANGE + ";",
+        "}"
+      );
+    } else if (zh === "songti") {
+      parts.push(
+        "@font-face {",
+        "  font-family: \"AgUserCJK\";",
+        "  src: local(\"STSongti-SC-Regular\"), local(\"Songti SC Regular\"), local(\"STSong\"), local(\"SimSun\"), local(\"Noto Serif CJK SC\");",
+        "  font-weight: 100 599;",
+        "  unicode-range: " + CJK_RANGE + ";",
+        "}",
+        "@font-face {",
+        "  font-family: \"AgUserCJK\";",
+        "  src: local(\"STSongti-SC-Bold\"), local(\"Songti SC Bold\"), local(\"STSongti-SC-Regular\"), local(\"Songti SC Regular\"), local(\"STSong\"), local(\"SimSun-ExtB\"), local(\"SimSun\"), local(\"Noto Serif CJK SC Bold\"), local(\"Noto Serif CJK SC\");",
+        "  font-weight: 600 900;",
+        "  unicode-range: " + CJK_RANGE + ";",
         "}"
       );
     }
 
     const proseStack = [];
     if (en === "anthropic") proseStack.push("\"Anthropic Serif\"");
-    if (zh === "wenkai") proseStack.push("\"AgUserCJK\"");
+    if (zh === "wenkai" || zh === "songti") proseStack.push("\"AgUserCJK\"");
     if (en === "native") proseStack.push("\"Google Sans Flex\"", "\"Inter\"");
     proseStack.push("\"PingFang SC\"", "\"Hiragino Sans GB\"");
     proseStack.push(en === "anthropic" ? "Georgia, serif" : "-apple-system, BlinkMacSystemFont, sans-serif");
@@ -513,9 +543,12 @@
       row.querySelectorAll("[data-ag-af-val]").forEach((btn) => {
         const active = btn.getAttribute("data-ag-af-val") === current;
         btn.setAttribute("aria-pressed", String(active));
-        btn.style.background = active ? "var(--background, #fff)" : "transparent";
-        btn.style.color = active ? "var(--foreground, #111)" : "var(--muted-foreground, #666)";
-        btn.style.boxShadow = active ? "0 1px 2px rgba(0,0,0,0.08)" : "none";
+        btn.setAttribute("data-state", active ? "on" : "off");
+        btn.style.backgroundColor = active ? "var(--onyx-raised, var(--card, #FFFFFF))" : "transparent";
+        btn.style.color = active ? "var(--link, var(--primary, #1F1E1D))" : "var(--secondary-foreground, var(--muted-foreground, #5C5852))";
+        btn.style.boxShadow = active
+          ? "0 1px 2px rgba(0, 0, 0, 0.08), 0 0 0 0.5px var(--border, rgba(31, 30, 29, 0.14))"
+          : "none";
       });
     });
     document.querySelectorAll("[" + UPDATE_ROW_ATTR + "]").forEach((row) => {
@@ -528,6 +561,18 @@
     } else {
       syncUpdateRow();
     }
+  }
+
+  function getNativeToggleClasses() {
+    const nativeGroup =
+      document.querySelector(".agy-card [data-ag-lang-toggle-group=\"1\"]") ||
+      document.querySelector(".agy-card [data-ag-theme-toggle-group=\"1\"]") ||
+      document.querySelector(".agy-card [data-slot=\"toggle-group\"]");
+    const nativeBtn = nativeGroup ? nativeGroup.querySelector("button") : null;
+    return {
+      groupClass: nativeGroup ? nativeGroup.className : "",
+      btnClass: nativeBtn ? nativeBtn.className : ""
+    };
   }
 
   function buildOptionRow(anchorRow, kind, title, desc, options) {
@@ -543,34 +588,53 @@
     titleSpan.textContent = title;
     const descSpan = document.createElement("span");
     descSpan.setAttribute("data-ag-cl-desc", "1");
-    descSpan.style.fontSize = "12px";
-    descSpan.style.opacity = "0.72";
+    descSpan.style.fontSize = "11.5px";
+    descSpan.style.lineHeight = "1.4";
+    descSpan.style.color = "var(--muted-foreground, var(--secondary-foreground))";
     descSpan.textContent = desc;
     leftCol.appendChild(titleSpan);
     leftCol.appendChild(descSpan);
 
+    const { groupClass, btnClass } = getNativeToggleClasses();
     const rightCol = document.createElement("div");
     rightCol.className = "shrink-0";
     const grp = document.createElement("div");
     grp.setAttribute("role", "group");
-    grp.style.display = "inline-flex";
-    grp.style.alignItems = "center";
-    grp.style.gap = "2px";
-    grp.style.padding = "2px";
-    grp.style.borderRadius = "8px";
-    grp.style.background = "var(--muted, rgba(128,128,128,0.12))";
+    grp.setAttribute("data-slot", "toggle-group");
+    grp.setAttribute("data-orientation", "horizontal");
+    grp.setAttribute("aria-orientation", "horizontal");
+    if (groupClass) {
+      grp.className = groupClass;
+    } else {
+      grp.style.display = "inline-flex";
+      grp.style.alignItems = "center";
+      grp.style.gap = "2px";
+      grp.style.padding = "2px";
+      grp.style.borderRadius = "9999px";
+      grp.style.border = "1px solid var(--border, rgba(31, 30, 29, 0.12))";
+      grp.style.background = "var(--onyx-well, rgba(128, 128, 128, 0.08))";
+    }
 
     options.forEach(([val, label]) => {
       const b = document.createElement("button");
       b.type = "button";
       b.setAttribute("data-ag-af-val", val);
-      b.textContent = label;
-      b.style.padding = "4px 10px";
+      if (btnClass) {
+        b.className = btnClass;
+      } else {
+        b.style.border = "none";
+        b.style.cursor = "pointer";
+      }
       b.style.fontSize = "12px";
-      b.style.borderRadius = "6px";
-      b.style.border = "none";
-      b.style.cursor = "pointer";
+      b.style.fontWeight = "560";
+      b.style.letterSpacing = "0.01em";
+      b.style.padding = "0 10px";
+      b.style.minWidth = "40px";
+      b.style.height = "24px";
+      b.style.borderRadius = "9999px";
+      b.style.whiteSpace = "nowrap";
       b.style.transition = "all 120ms ease";
+      b.textContent = label;
       b.addEventListener("click", (ev) => {
         ev.preventDefault();
         ev.stopPropagation();
@@ -716,7 +780,7 @@
     titleWrap.style.gap = "7px";
 
     const titleSpan = document.createElement("span");
-    titleSpan.textContent = "Claude 轻量扩展";
+    titleSpan.textContent = "Claude 扩展版本";
 
     const badge = document.createElement("span");
     badge.setAttribute("data-ag-cl-upd-badge", "1");
@@ -729,8 +793,6 @@
     const descSpan = document.createElement("span");
     descSpan.setAttribute("data-ag-cl-upd-desc", "1");
     descSpan.className = "ag-patch-update-desc";
-    descSpan.style.fontSize = "12px";
-    descSpan.style.opacity = "0.72";
     leftCol.appendChild(titleWrap);
     leftCol.appendChild(descSpan);
 
@@ -754,10 +816,10 @@
       if (tg) anchorRow = tg.closest(".agy-card > div");
     }
     if (!anchorRow || !anchorRow.parentElement) return;
-    const card = anchorRow.parentElement;
-    if (card.querySelector("[" + ROW_ATTR + "=\"enabled\"]")) return;
+    const container = anchorRow.closest("[data-ag-plugin-settings-box=\"1\"]") || anchorRow.parentElement;
+    if (container.querySelector("[" + ROW_ATTR + "=\"enabled\"]")) return;
 
-    const updateAnchor = card.querySelector("[data-ag-patch-update-row=\"1\"], [data-ag-patch-update-drawer=\"1\"]");
+    const updateAnchor = container.querySelector("[data-ag-patch-update-row=\"1\"], [data-ag-patch-update-drawer=\"1\"]");
     const masterRow = buildOptionRow(
       anchorRow,
       "enabled",
@@ -784,7 +846,7 @@
       "zh",
       "中文字体",
       "切换全局中文字体（不影响英文）",
-      [["native", "原生"], ["wenkai", "霞鹜文楷"]]
+      [["native", "原生"], ["wenkai", "霞鹜文楷"], ["songti", "宋体"]]
     );
     const updRow = buildUpdateRow(anchorRow);
     const updDrawer = document.createElement("div");
@@ -793,20 +855,20 @@
     updDrawer.style.padding = "0 12px 8px";
     updDrawer.hidden = true;
 
-    if (updateAnchor && updateAnchor.parentElement === card) {
-      card.insertBefore(masterRow, updateAnchor);
-      card.insertBefore(colorRow, updateAnchor);
-      card.insertBefore(enRow, updateAnchor);
-      card.insertBefore(zhRow, updateAnchor);
-      card.insertBefore(updRow, updateAnchor);
-      card.insertBefore(updDrawer, updateAnchor);
+    if (updateAnchor && updateAnchor.parentElement === container) {
+      container.insertBefore(masterRow, updateAnchor);
+      container.insertBefore(colorRow, updateAnchor);
+      container.insertBefore(enRow, updateAnchor);
+      container.insertBefore(zhRow, updateAnchor);
+      container.insertBefore(updRow, updateAnchor);
+      container.insertBefore(updDrawer, updateAnchor);
     } else {
-      card.appendChild(masterRow);
-      card.appendChild(colorRow);
-      card.appendChild(enRow);
-      card.appendChild(zhRow);
-      card.appendChild(updRow);
-      card.appendChild(updDrawer);
+      container.appendChild(masterRow);
+      container.appendChild(colorRow);
+      container.appendChild(enRow);
+      container.appendChild(zhRow);
+      container.appendChild(updRow);
+      container.appendChild(updDrawer);
     }
     syncRowState();
     syncUpdateRow();
