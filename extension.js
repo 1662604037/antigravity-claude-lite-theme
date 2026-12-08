@@ -1,15 +1,15 @@
-// @ag-claude-lite-version 1.1.5
+// @ag-claude-lite-version 1.1.6
 // __AG_CLAUDE_LITE_EXT__
 /**
  * user/custom.js — 在系统设置「外观界面」提供轻量级独立开关与远程热更新：
  * 0) 总开关：[ 关闭 | 开启 ]（关闭后完全停用本扩展，恢复原生外观）
  * 1) 轻量配色：[ 原生 | Claude 暖白 ]（仅注入 :root 纯 CSS 变量，零重型选择器）
- * 2) 英文字体：[ 原生 | Anthropic ]
- * 3) 中文字体：[ 原生 | 霞鹜文楷 | 宋体 ]
+ * 2) 英文字体：自由选择列表（原生、Anthropic Serif、系统全部字体 / 自定义）
+ * 3) 中文字体：自由选择列表（原生、霞鹜文楷、宋体、系统全部字体 / 自定义）
  * 4) 扩展热更新：支持界面内一键检查并热更新（免覆盖文件、免重启），以及 CLI --update
  */
 (function () {
-  const EXT_VERSION = "1.1.5";
+  const EXT_VERSION = "1.1.6";
   const EXT_MARKER = "__AG_CLAUDE_LITE_EXT__";
   const REPO_SLUG = "1662604037/antigravity-claude-lite-theme";
   const REPO_BRANCH = "main";
@@ -24,7 +24,9 @@
 
   const COLOR_STYLE_ID = "ag-user-claude-colors-style";
   const FONT_STYLE_ID = "ag-user-anthropic-font-style";
+  const UI_STYLE_ID = "ag-claude-lite-ui-style";
   const ROW_ATTR = "data-ag-anthropic-font-row";
+  const FONT_DRAWER_ATTR = "data-ag-font-drawer";
   const UPDATE_ROW_ATTR = "data-ag-claude-lite-update-row";
   const UPDATE_DRAWER_ATTR = "data-ag-cl-upd-drawer";
   const CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
@@ -150,13 +152,13 @@
 
   function getPrefs() {
     const color = readStore(KEY_COLOR);
-    const en = readStore(KEY_EN);
-    const zh = readStore(KEY_ZH);
+    const en = (readStore(KEY_EN) || "").trim();
+    const zh = (readStore(KEY_ZH) || "").trim();
     return {
       enabled: isEnabled() ? "on" : "off",
       color: color === "native" || color === "claude" ? color : "claude",
-      en: en === "native" || en === "anthropic" ? en : "anthropic",
-      zh: zh === "native" || zh === "wenkai" || zh === "songti" ? zh : "wenkai"
+      en: en || "anthropic",
+      zh: zh || "wenkai"
     };
   }
 
@@ -297,6 +299,14 @@
     ].join("\n");
   }
 
+  function escapeCssStr(str) {
+    return String(str || "").replace(/\\/g, "\\\\").replace(/"/g, "\\\"");
+  }
+
+  function quoteCssFont(name) {
+    return "\"" + escapeCssStr(name) + "\"";
+  }
+
   function applyFontStyle() {
     const { enabled, en, zh } = getPrefs();
     let styleEl = document.getElementById(FONT_STYLE_ID);
@@ -348,18 +358,45 @@
         "  unicode-range: " + CJK_RANGE + ";",
         "}"
       );
+    } else if (zh !== "native") {
+      const qZh = quoteCssFont(zh);
+      parts.push(
+        "@font-face {",
+        "  font-family: \"AgUserCJK\";",
+        "  src: local(" + qZh + ");",
+        "  font-weight: 100 900;",
+        "  unicode-range: " + CJK_RANGE + ";",
+        "}"
+      );
     }
 
     const proseStack = [];
-    if (en === "anthropic") proseStack.push("\"Anthropic Serif\"");
-    if (zh === "wenkai" || zh === "songti") proseStack.push("\"AgUserCJK\"");
-    if (en === "native") proseStack.push("\"Google Sans Flex\"", "\"Inter\"");
+    // 先放带 CJK unicode-range 的 AgUserCJK，保证中文严格走中文字体、英文跳过后走英文字体
+    if (zh !== "native") proseStack.push("\"AgUserCJK\"");
+    if (en === "anthropic") {
+      proseStack.push("\"Anthropic Serif\"");
+    } else if (en === "native") {
+      proseStack.push("\"Google Sans Flex\"", "\"Inter\"");
+    } else {
+      proseStack.push(quoteCssFont(en));
+    }
+    if (zh !== "native" && zh !== "wenkai" && zh !== "songti") {
+      proseStack.push(quoteCssFont(zh));
+    }
     proseStack.push("\"PingFang SC\"", "\"Hiragino Sans GB\"");
     proseStack.push(en === "anthropic" ? "Georgia, serif" : "-apple-system, BlinkMacSystemFont, sans-serif");
 
     const monoStack = [];
-    if (en === "anthropic") monoStack.push("\"Anthropic Mono\"");
-    if (zh === "wenkai") monoStack.push("\"AgUserCJKMono\"");
+    if (en === "anthropic") {
+      monoStack.push("\"Anthropic Mono\"");
+    } else if (en !== "native" && /mono|code|courier|menlo|consolas|fira|jetbrains|cascadia|hack|inconsolata|iosevka|sarasa|等宽/i.test(en)) {
+      monoStack.push(quoteCssFont(en));
+    }
+    if (zh === "wenkai") {
+      monoStack.push("\"AgUserCJKMono\"");
+    } else if (zh !== "native") {
+      monoStack.push("\"AgUserCJK\"");
+    }
     monoStack.push("\"SF Mono\"", "ui-monospace", "SFMono-Regular", "Menlo", "Monaco", "Consolas", "monospace");
 
     const uiFontStr = proseStack.join(", ");
@@ -524,9 +561,530 @@
     }
   }
 
+  const FONT_PRESETS = {
+    en: [
+      { value: "native", label: "原生默认", preview: "Google Sans / Inter", stack: "\"Google Sans Flex\", \"Inter\", -apple-system, sans-serif" },
+      { value: "anthropic", label: "Anthropic Serif", preview: "Claude 官方衬线", stack: "\"Anthropic Serif\", Georgia, serif" }
+    ],
+    zh: [
+      { value: "native", label: "原生默认", preview: "系统默认黑体", stack: "\"PingFang SC\", \"Hiragino Sans GB\", sans-serif" },
+      { value: "wenkai", label: "霞鹜文楷", preview: "LXGW WenKai GB", stack: "\"LXGW WenKai GB\", \"LXGWWenKaiGB-Regular\", sans-serif" },
+      { value: "songti", label: "宋体", preview: "Songti SC / STSong", stack: "\"STSongti-SC-Regular\", \"Songti SC\", \"STSong\", \"SimSun\", serif" }
+    ]
+  };
+
+  const FALLBACK_SYSTEM_FONTS = [
+    // macOS / Windows / Linux 常见中文字体
+    "PingFang SC", "PingFang TC", "Hiragino Sans GB", "Songti SC", "STSong", "STKaiti", "Kaiti SC",
+    "STHeiti", "Heiti SC", "STFangsong", "Baoli SC", "Hannotate SC", "HanziPen SC", "Lantinghei SC",
+    "Libian SC", "Wawati SC", "Weibei SC", "Xingkai SC", "Yuanti SC", "Yuppy SC",
+    "LXGW WenKai GB", "LXGW WenKai", "LXGW WenKai Mono GB", "LXGW WenKai Mono",
+    "Sarasa UI SC", "Sarasa Gothic SC", "Sarasa Term SC",
+    "Noto Sans SC", "Noto Serif SC", "Noto Sans CJK SC", "Noto Serif CJK SC",
+    "Source Han Sans SC", "Source Han Serif SC", "Source Han Sans CN", "Source Han Serif CN",
+    "Microsoft YaHei", "Microsoft JhengHei", "SimSun", "SimHei", "KaiTi", "FangSong", "DengXian", "NSimSun",
+    "WenQuanYi Micro Hei", "WenQuanYi Zen Hei", "Smiley Sans",
+    // 常见英文字体（衬线 / 无衬线 / 等宽）
+    "Anthropic Serif", "Anthropic Mono",
+    "SF Pro Text", "SF Pro Display", "SF Pro Rounded", "SF Mono", "New York",
+    "Helvetica Neue", "Helvetica", "Arial", "Avenir Next", "Avenir", "Optima", "Futura", "Gill Sans",
+    "Georgia", "Palatino", "Baskerville", "Times New Roman", "Didot", "Charter", "Hoefler Text", "Iowan Old Style",
+    "Inter", "Google Sans Flex", "Roboto", "Segoe UI", "Ubuntu", "Cantarell", "Noto Sans", "Noto Serif",
+    "JetBrains Mono", "Fira Code", "Cascadia Code", "Cascadia Mono", "Menlo", "Monaco", "Consolas",
+    "Courier New", "Source Code Pro", "IBM Plex Sans", "IBM Plex Serif", "IBM Plex Mono", "Hack"
+  ];
+
+  const CJK_FONT_RE = /[\u4e00-\u9fff]|pingfang|hiragino|songti|kaiti|heiti|fangsong|yahei|jhenghei|simsun|simhei|dengxian|nsimsun|stsong|stkaiti|stheiti|stfangsong|baoli|hannotate|hanzipen|lantinghei|libian|wawati|weibei|xingkai|yuanti|yuppy|lxgw|wenkai|noto\s*(sans|serif)\s*(sc|tc|cjk)|source\s*han|sarasa|wenquanyi|smiley|apple\s*(li|sd)|biaukai|lihei|lisong|microsoft\s*(yahei|jhenghei)/i;
+
+  let cachedSystemFonts = null;
+  let systemFontsSource = "";
+  let systemFontsLoading = false;
+  const openFontDrawers = { en: false, zh: false };
+  const fontSearchTerms = { en: "", zh: "" };
+
+  function isCjkFontName(name) {
+    return CJK_FONT_RE.test(String(name || ""));
+  }
+
+  function probeInstalledFontsViaCanvas(candidates) {
+    try {
+      const canvas = document.createElement("canvas");
+      const ctx2d = canvas.getContext("2d");
+      if (!ctx2d) return [];
+      const testStr = "mmmmmmmmmmlliWWWW中文测试";
+      const baseFonts = ["monospace", "sans-serif", "serif"];
+      const baseWidths = {};
+      for (const base of baseFonts) {
+        ctx2d.font = "72px " + base;
+        baseWidths[base] = ctx2d.measureText(testStr).width;
+      }
+      const installed = [];
+      for (const family of candidates) {
+        let detected = false;
+        for (const base of baseFonts) {
+          ctx2d.font = "72px " + quoteCssFont(family) + ", " + base;
+          if (ctx2d.measureText(testStr).width !== baseWidths[base]) {
+            detected = true;
+            break;
+          }
+        }
+        if (detected) installed.push(family);
+      }
+      return installed;
+    } catch (e) {
+      return [];
+    }
+  }
+
+  async function loadSystemFonts(forceRefresh) {
+    if (cachedSystemFonts && !forceRefresh) {
+      return { fonts: cachedSystemFonts, source: systemFontsSource };
+    }
+    if (systemFontsLoading && !forceRefresh) {
+      return { fonts: cachedSystemFonts || [], source: systemFontsSource };
+    }
+    systemFontsLoading = true;
+    try {
+      let names = [];
+      if (typeof window !== "undefined" && typeof window.queryLocalFonts === "function") {
+        try {
+          const localList = await window.queryLocalFonts();
+          if (Array.isArray(localList) && localList.length > 0) {
+            const seen = new Set();
+            for (const item of localList) {
+              const fam = item && item.family ? String(item.family).trim() : "";
+              if (!fam || fam.startsWith(".") || seen.has(fam)) continue;
+              seen.add(fam);
+              names.push(fam);
+            }
+            systemFontsSource = "system";
+          }
+        } catch (e) {}
+      }
+
+      if (names.length === 0) {
+        names = probeInstalledFontsViaCanvas(FALLBACK_SYSTEM_FONTS);
+        systemFontsSource = "probe";
+      }
+
+      const unique = Array.from(new Set(names));
+      unique.sort((a, b) => a.localeCompare(b, "zh-CN"));
+      cachedSystemFonts = unique.map((family) => ({
+        family,
+        isCjk: isCjkFontName(family)
+      }));
+      return { fonts: cachedSystemFonts, source: systemFontsSource };
+    } finally {
+      systemFontsLoading = false;
+    }
+  }
+
+  function getFontDisplayLabel(kind, val) {
+    const presets = FONT_PRESETS[kind] || [];
+    const hit = presets.find((p) => p.value === val);
+    return hit ? hit.label : val;
+  }
+
+  function ensureUiStyle() {
+    if (document.getElementById(UI_STYLE_ID)) return;
+    const st = document.createElement("style");
+    st.id = UI_STYLE_ID;
+    st.textContent = [
+      ".ag-cl-font-trigger {",
+      "  display: inline-flex;",
+      "  align-items: center;",
+      "  justify-content: space-between;",
+      "  gap: 8px;",
+      "  min-width: 148px;",
+      "  max-width: 220px;",
+      "  height: 28px;",
+      "  padding: 0 10px;",
+      "  border-radius: 8px;",
+      "  border: 1px solid var(--border, rgba(31, 30, 29, 0.14));",
+      "  background: var(--onyx-raised, var(--card, #FFFFFF));",
+      "  color: var(--foreground, #1F1E1D);",
+      "  font-size: 12px;",
+      "  font-weight: 520;",
+      "  cursor: pointer;",
+      "  transition: border-color 120ms ease, background-color 120ms ease;",
+      "}",
+      ".ag-cl-font-trigger:hover {",
+      "  border-color: var(--primary, #D97757);",
+      "}",
+      ".ag-cl-font-trigger-text {",
+      "  overflow: hidden;",
+      "  text-overflow: ellipsis;",
+      "  white-space: nowrap;",
+      "}",
+      ".ag-cl-font-drawer {",
+      "  margin: 2px 12px 10px;",
+      "  padding: 8px;",
+      "  border-radius: 10px;",
+      "  border: 1px solid var(--border, rgba(31, 30, 29, 0.13));",
+      "  background: var(--onyx-well, var(--muted, rgba(128, 128, 128, 0.06)));",
+      "}",
+      ".ag-cl-font-search-row {",
+      "  display: flex;",
+      "  align-items: center;",
+      "  gap: 6px;",
+      "  margin-bottom: 6px;",
+      "}",
+      ".ag-cl-font-search {",
+      "  flex: 1;",
+      "  height: 28px;",
+      "  padding: 0 9px;",
+      "  border-radius: 7px;",
+      "  border: 1px solid var(--border, rgba(31, 30, 29, 0.14));",
+      "  background: var(--onyx-raised, var(--card, #FFFFFF));",
+      "  color: var(--foreground, inherit);",
+      "  font-size: 12px;",
+      "  outline: none;",
+      "}",
+      ".ag-cl-font-search:focus {",
+      "  border-color: var(--primary, #D97757);",
+      "}",
+      ".ag-cl-font-list {",
+      "  max-height: 224px;",
+      "  overflow-y: auto;",
+      "  display: flex;",
+      "  flex-direction: column;",
+      "  gap: 2px;",
+      "  padding-right: 2px;",
+      "}",
+      ".ag-cl-font-group-title {",
+      "  padding: 5px 8px 3px;",
+      "  font-size: 10.5px;",
+      "  font-weight: 600;",
+      "  color: var(--muted-foreground, #5C5852);",
+      "  letter-spacing: 0.03em;",
+      "}",
+      ".ag-cl-font-item {",
+      "  display: flex;",
+      "  align-items: center;",
+      "  justify-content: space-between;",
+      "  gap: 10px;",
+      "  width: 100%;",
+      "  padding: 6px 8px;",
+      "  border: 1px solid transparent;",
+      "  border-radius: 7px;",
+      "  background: transparent;",
+      "  color: var(--foreground, inherit);",
+      "  text-align: left;",
+      "  cursor: pointer;",
+      "  transition: background-color 100ms ease, border-color 100ms ease;",
+      "}",
+      ".ag-cl-font-item:hover {",
+      "  background: var(--onyx-raised, var(--card, rgba(255, 255, 255, 0.7)));",
+      "}",
+      ".ag-cl-font-item.is-active {",
+      "  background: var(--onyx-raised, var(--card, #FFFFFF));",
+      "  border-color: var(--primary, #D97757);",
+      "}",
+      ".ag-cl-font-item-name {",
+      "  font-size: 12.5px;",
+      "  font-weight: 520;",
+      "  overflow: hidden;",
+      "  text-overflow: ellipsis;",
+      "  white-space: nowrap;",
+      "}",
+      ".ag-cl-font-item-right {",
+      "  display: inline-flex;",
+      "  align-items: center;",
+      "  gap: 8px;",
+      "  shrink: 0;",
+      "  flex-shrink: 0;",
+      "}",
+      ".ag-cl-font-item-preview {",
+      "  font-size: 11.5px;",
+      "  color: var(--muted-foreground, #5C5852);",
+      "  white-space: nowrap;",
+      "}",
+      ".ag-cl-font-item-check {",
+      "  width: 14px;",
+      "  font-size: 12px;",
+      "  font-weight: 700;",
+      "  color: var(--primary, #D97757);",
+      "  text-align: center;",
+      "}"
+    ].join("\n");
+    (document.head || document.documentElement).appendChild(st);
+  }
+
+  function renderFontDrawer(kind) {
+    const drawer = document.querySelector("[" + FONT_DRAWER_ATTR + "=\"" + kind + "\"]");
+    if (!drawer) return;
+    const { enabled, en, zh } = getPrefs();
+    const isOpen = enabled !== "off" && openFontDrawers[kind];
+    drawer.hidden = !isOpen;
+    if (!isOpen) return;
+
+    const currentVal = kind === "en" ? en : zh;
+    const listEl = drawer.querySelector("[data-ag-font-list]");
+    const statusEl = drawer.querySelector("[data-ag-font-status]");
+    if (!listEl) return;
+
+    const query = (fontSearchTerms[kind] || "").trim();
+    const qLower = query.toLowerCase();
+    const presets = FONT_PRESETS[kind] || [];
+    const presetValues = new Set(presets.map((p) => p.value));
+
+    const makeItemBtn = (value, label, previewText, fontCss) => {
+      const active = currentVal === value;
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = active ? "ag-cl-font-item is-active" : "ag-cl-font-item";
+
+      const nameSpan = document.createElement("span");
+      nameSpan.className = "ag-cl-font-item-name";
+      nameSpan.style.fontFamily = fontCss;
+      nameSpan.textContent = label;
+
+      const rightWrap = document.createElement("span");
+      rightWrap.className = "ag-cl-font-item-right";
+
+      const previewSpan = document.createElement("span");
+      previewSpan.className = "ag-cl-font-item-preview";
+      previewSpan.style.fontFamily = fontCss;
+      previewSpan.textContent = previewText;
+
+      const checkSpan = document.createElement("span");
+      checkSpan.className = "ag-cl-font-item-check";
+      checkSpan.textContent = active ? "✓" : "";
+
+      rightWrap.appendChild(previewSpan);
+      rightWrap.appendChild(checkSpan);
+      btn.appendChild(nameSpan);
+      btn.appendChild(rightWrap);
+
+      btn.addEventListener("click", (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        setPref(kind, value);
+      });
+      return btn;
+    };
+
+    const addGroupTitle = (text) => {
+      const div = document.createElement("div");
+      div.className = "ag-cl-font-group-title";
+      div.textContent = text;
+      listEl.appendChild(div);
+    };
+
+    listEl.textContent = "";
+
+    // 1. 推荐预设
+    const filteredPresets = presets.filter((p) => {
+      if (!qLower) return true;
+      return p.label.toLowerCase().includes(qLower) || p.value.toLowerCase().includes(qLower) || p.preview.toLowerCase().includes(qLower);
+    });
+    if (filteredPresets.length > 0) {
+      addGroupTitle("推荐预设");
+      for (const p of filteredPresets) {
+        listEl.appendChild(makeItemBtn(p.value, p.label, p.preview, p.stack));
+      }
+    }
+
+    // 2. 当前已选的自定义字体（若不在预设与系统列表中）
+    const sysFonts = cachedSystemFonts || [];
+    const inSys = sysFonts.some((f) => f.family === currentVal);
+    if (!presetValues.has(currentVal) && !inSys && (!qLower || currentVal.toLowerCase().includes(qLower))) {
+      addGroupTitle("当前自定义字体");
+      listEl.appendChild(
+        makeItemBtn(
+          currentVal,
+          currentVal,
+          kind === "zh" ? "永字八法 汉字" : "AaBbCc 123",
+          quoteCssFont(currentVal) + ", sans-serif"
+        )
+      );
+    }
+
+    // 3. 系统字体列表
+    const matchingSys = sysFonts.filter((f) => !qLower || f.family.toLowerCase().includes(qLower));
+    // 中文列表优先把 CJK 字体排前面；英文列表优先把非 CJK 字体排前面
+    const primarySys = [];
+    const secondarySys = [];
+    for (const f of matchingSys) {
+      if ((kind === "zh" && f.isCjk) || (kind === "en" && !f.isCjk)) {
+        primarySys.push(f);
+      } else {
+        secondarySys.push(f);
+      }
+    }
+
+    if (primarySys.length > 0) {
+      addGroupTitle(kind === "zh" ? "系统中的文字体" : "系统英文字体");
+      for (const f of primarySys) {
+        listEl.appendChild(
+          makeItemBtn(
+            f.family,
+            f.family,
+            kind === "zh" ? "永字八法" : "AaBbCc",
+            quoteCssFont(f.family) + ", sans-serif"
+          )
+        );
+      }
+    }
+    if (secondarySys.length > 0) {
+      addGroupTitle(kind === "zh" ? "其他系统字体" : "其他系统字体（含中文）");
+      for (const f of secondarySys) {
+        listEl.appendChild(
+          makeItemBtn(
+            f.family,
+            f.family,
+            f.isCjk ? "永字八法" : "AaBbCc",
+            quoteCssFont(f.family) + ", sans-serif"
+          )
+        );
+      }
+    }
+
+    // 4. 搜索关键词未精确命中时提供直接应用自定义字体名
+    if (query && !presetValues.has(query) && !sysFonts.some((f) => f.family.toLowerCase() === qLower)) {
+      addGroupTitle("自定义字体");
+      listEl.appendChild(
+        makeItemBtn(
+          query,
+          "使用「" + query + "」",
+          kind === "zh" ? "永字八法" : "AaBbCc",
+          quoteCssFont(query) + ", sans-serif"
+        )
+      );
+    }
+
+    if (statusEl) {
+      if (systemFontsLoading) {
+        statusEl.textContent = "正在读取系统字体…";
+      } else if (systemFontsSource === "system") {
+        statusEl.textContent = `已加载系统字体 (${sysFonts.length})`;
+      } else if (sysFonts.length > 0) {
+        statusEl.textContent = `已探测本机常用字体 (${sysFonts.length})`;
+      } else {
+        statusEl.textContent = "可输入任意系统字体名回车应用";
+      }
+    }
+  }
+
+  function buildFontDrawer(kind) {
+    const drawer = document.createElement("div");
+    drawer.setAttribute(FONT_DRAWER_ATTR, kind);
+    drawer.setAttribute("data-ag-no-i18n", "1");
+    drawer.className = "ag-cl-font-drawer";
+    drawer.hidden = true;
+
+    const searchRow = document.createElement("div");
+    searchRow.className = "ag-cl-font-search-row";
+
+    const input = document.createElement("input");
+    input.type = "text";
+    input.className = "ag-cl-font-search";
+    input.placeholder = kind === "zh" ? "搜索系统字体或输入字体名（如 PingFang SC）..." : "搜索系统字体或输入字体名（如 Georgia）...";
+    input.addEventListener("input", () => {
+      fontSearchTerms[kind] = input.value;
+      renderFontDrawer(kind);
+    });
+    input.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter") {
+        const val = input.value.trim();
+        if (val) {
+          ev.preventDefault();
+          setPref(kind, val);
+        }
+      }
+    });
+
+    const statusSpan = document.createElement("span");
+    statusSpan.setAttribute("data-ag-font-status", "1");
+    statusSpan.style.fontSize = "11px";
+    statusSpan.style.color = "var(--muted-foreground, #5C5852)";
+    statusSpan.style.whiteSpace = "nowrap";
+
+    const closeBtn = makeActionBtn("收起", false, () => {
+      openFontDrawers[kind] = false;
+      syncRowState();
+    });
+
+    searchRow.appendChild(input);
+    searchRow.appendChild(statusSpan);
+    searchRow.appendChild(closeBtn);
+
+    const listEl = document.createElement("div");
+    listEl.setAttribute("data-ag-font-list", "1");
+    listEl.className = "ag-cl-font-list";
+
+    drawer.appendChild(searchRow);
+    drawer.appendChild(listEl);
+    return drawer;
+  }
+
+  function buildFontPickerRow(anchorRow, kind, title, desc) {
+    const row = document.createElement("div");
+    row.setAttribute(ROW_ATTR, kind);
+    row.setAttribute("data-ag-font-kind", kind);
+    row.setAttribute("data-ag-font-picker", "1");
+    row.setAttribute("data-ag-no-i18n", "1");
+    row.className = anchorRow.className || "py-2 px-3 w-full bg-transparent flex justify-between gap-4 items-center";
+
+    const leftCol = document.createElement("div");
+    leftCol.className = "flex-1 flex flex-col gap-0.5";
+    const titleSpan = document.createElement("span");
+    titleSpan.textContent = title;
+    const descSpan = document.createElement("span");
+    descSpan.setAttribute("data-ag-cl-desc", "1");
+    descSpan.style.fontSize = "11.5px";
+    descSpan.style.lineHeight = "1.4";
+    descSpan.style.color = "var(--muted-foreground, var(--secondary-foreground))";
+    descSpan.textContent = desc;
+    leftCol.appendChild(titleSpan);
+    leftCol.appendChild(descSpan);
+
+    const rightCol = document.createElement("div");
+    rightCol.className = "shrink-0";
+
+    const trigger = document.createElement("button");
+    trigger.type = "button";
+    trigger.className = "ag-cl-font-trigger";
+    trigger.setAttribute("data-ag-font-trigger", kind);
+
+    const labelSpan = document.createElement("span");
+    labelSpan.className = "ag-cl-font-trigger-text";
+    labelSpan.setAttribute("data-ag-font-trigger-label", "1");
+
+    const arrowSpan = document.createElement("span");
+    arrowSpan.setAttribute("data-ag-font-trigger-arrow", "1");
+    arrowSpan.style.fontSize = "10px";
+    arrowSpan.style.opacity = "0.7";
+    arrowSpan.textContent = "▾";
+
+    trigger.appendChild(labelSpan);
+    trigger.appendChild(arrowSpan);
+    trigger.addEventListener("click", (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      const nextOpen = !openFontDrawers[kind];
+      openFontDrawers.en = false;
+      openFontDrawers.zh = false;
+      openFontDrawers[kind] = nextOpen;
+      syncRowState();
+      if (nextOpen) {
+        loadSystemFonts(false).then(() => renderFontDrawer(kind));
+      }
+    });
+
+    rightCol.appendChild(trigger);
+    row.appendChild(leftCol);
+    row.appendChild(rightCol);
+    return row;
+  }
+
   function syncRowState() {
     const prefs = getPrefs();
     const off = prefs.enabled === "off";
+    if (off) {
+      openFontDrawers.en = false;
+      openFontDrawers.zh = false;
+    }
     document.querySelectorAll("[" + ROW_ATTR + "]").forEach((row) => {
       const kind = row.getAttribute("data-ag-font-kind");
       if (kind !== "enabled") {
@@ -540,17 +1098,32 @@
         }
       }
       const current = prefs[kind];
-      row.querySelectorAll("[data-ag-af-val]").forEach((btn) => {
-        const active = btn.getAttribute("data-ag-af-val") === current;
-        btn.setAttribute("aria-pressed", String(active));
-        btn.setAttribute("data-state", active ? "on" : "off");
-        btn.style.backgroundColor = active ? "var(--onyx-raised, var(--card, #FFFFFF))" : "transparent";
-        btn.style.color = active ? "var(--link, var(--primary, #1F1E1D))" : "var(--secondary-foreground, var(--muted-foreground, #5C5852))";
-        btn.style.boxShadow = active
-          ? "0 1px 2px rgba(0, 0, 0, 0.08), 0 0 0 0.5px var(--border, rgba(31, 30, 29, 0.14))"
-          : "none";
-      });
+      const trigger = row.querySelector("[data-ag-font-trigger]");
+      if (trigger) {
+        const labelEl = trigger.querySelector("[data-ag-font-trigger-label]");
+        const arrowEl = trigger.querySelector("[data-ag-font-trigger-arrow]");
+        if (labelEl) {
+          labelEl.textContent = getFontDisplayLabel(kind, current);
+        }
+        if (arrowEl) {
+          arrowEl.textContent = openFontDrawers[kind] ? "▴" : "▾";
+        }
+        trigger.style.borderColor = openFontDrawers[kind] ? "var(--primary, #D97757)" : "";
+      } else {
+        row.querySelectorAll("[data-ag-af-val]").forEach((btn) => {
+          const active = btn.getAttribute("data-ag-af-val") === current;
+          btn.setAttribute("aria-pressed", String(active));
+          btn.setAttribute("data-state", active ? "on" : "off");
+          btn.style.backgroundColor = active ? "var(--onyx-raised, var(--card, #FFFFFF))" : "transparent";
+          btn.style.color = active ? "var(--link, var(--primary, #1F1E1D))" : "var(--secondary-foreground, var(--muted-foreground, #5C5852))";
+          btn.style.boxShadow = active
+            ? "0 1px 2px rgba(0, 0, 0, 0.08), 0 0 0 0.5px var(--border, rgba(31, 30, 29, 0.14))"
+            : "none";
+        });
+      }
     });
+    renderFontDrawer("en");
+    renderFontDrawer("zh");
     document.querySelectorAll("[" + UPDATE_ROW_ATTR + "]").forEach((row) => {
       row.hidden = off;
     });
@@ -819,6 +1392,7 @@
     const container = anchorRow.closest("[data-ag-plugin-settings-box=\"1\"]") || anchorRow.parentElement;
     if (container.querySelector("[" + ROW_ATTR + "=\"enabled\"]")) return;
 
+    ensureUiStyle();
     const updateAnchor = container.querySelector("[data-ag-patch-update-row=\"1\"], [data-ag-patch-update-drawer=\"1\"]");
     const masterRow = buildOptionRow(
       anchorRow,
@@ -834,20 +1408,20 @@
       "仅注入纯变量换肤，在原版 (A) 模式下零卡顿实现 Claude 暖白",
       [["native", "原生"], ["claude", "Claude 暖白"]]
     );
-    const enRow = buildOptionRow(
+    const enRow = buildFontPickerRow(
       anchorRow,
       "en",
       "英文字体",
-      "切换全局英文与代码字体（不影响中文）",
-      [["native", "原生"], ["anthropic", "Anthropic"]]
+      "自由选择英文与代码字体（不影响中文）"
     );
-    const zhRow = buildOptionRow(
+    const enDrawer = buildFontDrawer("en");
+    const zhRow = buildFontPickerRow(
       anchorRow,
       "zh",
       "中文字体",
-      "切换全局中文字体（不影响英文）",
-      [["native", "原生"], ["wenkai", "霞鹜文楷"], ["songti", "宋体"]]
+      "自由选择中文字体（不影响英文）"
     );
+    const zhDrawer = buildFontDrawer("zh");
     const updRow = buildUpdateRow(anchorRow);
     const updDrawer = document.createElement("div");
     updDrawer.setAttribute(UPDATE_DRAWER_ATTR, "1");
@@ -859,14 +1433,18 @@
       container.insertBefore(masterRow, updateAnchor);
       container.insertBefore(colorRow, updateAnchor);
       container.insertBefore(enRow, updateAnchor);
+      container.insertBefore(enDrawer, updateAnchor);
       container.insertBefore(zhRow, updateAnchor);
+      container.insertBefore(zhDrawer, updateAnchor);
       container.insertBefore(updRow, updateAnchor);
       container.insertBefore(updDrawer, updateAnchor);
     } else {
       container.appendChild(masterRow);
       container.appendChild(colorRow);
       container.appendChild(enRow);
+      container.appendChild(enDrawer);
       container.appendChild(zhRow);
+      container.appendChild(zhDrawer);
       container.appendChild(updRow);
       container.appendChild(updDrawer);
     }
@@ -917,8 +1495,8 @@
       obs.disconnect();
     } catch (e) {}
     if (rafId) cancelAnimationFrame(rafId);
-    document.querySelectorAll("[" + ROW_ATTR + "], [" + UPDATE_ROW_ATTR + "], [" + UPDATE_DRAWER_ATTR + "]").forEach((el) => el.remove());
-    [COLOR_STYLE_ID, FONT_STYLE_ID].forEach((id) => {
+    document.querySelectorAll("[" + ROW_ATTR + "], [" + FONT_DRAWER_ATTR + "], [" + UPDATE_ROW_ATTR + "], [" + UPDATE_DRAWER_ATTR + "]").forEach((el) => el.remove());
+    [COLOR_STYLE_ID, FONT_STYLE_ID, UI_STYLE_ID].forEach((id) => {
       const st = document.getElementById(id);
       if (st) st.remove();
     });

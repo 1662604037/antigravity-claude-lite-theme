@@ -1,8 +1,9 @@
 {
   "name": "antigravity-claude-lite-theme",
-  "version": "1.1.5",
+  "version": "1.1.6",
   "changelog": [
-    "中文字体新增「宋体」选项（基于系统本地 Songti SC / STSong 的零 IO unicode-range 映射，不影响英文字体）"
+    "中英文字体升级为自由选择列表：支持读取系统已安装字体（优先 Local Font Access API，降级自动探测本机常用字体）、搜索过滤与实时字体预览",
+    "支持直接输入任意字体名回车应用，并严格通过 unicode-range 保持中英文字体互不干扰"
   ],
   "description": "Lightweight Claude warm-paper theme & split EN/CJK font toggles (Anthropic Serif/Mono + LXGW WenKai GB) for chuanban-antigravity-theme-patch.",
   "type": "module",
