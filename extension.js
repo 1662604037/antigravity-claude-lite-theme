@@ -1,4 +1,4 @@
-// @ag-claude-lite-version 1.1.6
+// @ag-claude-lite-version 1.1.7
 // __AG_CLAUDE_LITE_EXT__
 /**
  * user/custom.js — 在系统设置「外观界面」提供轻量级独立开关与远程热更新：
@@ -9,7 +9,7 @@
  * 4) 扩展热更新：支持界面内一键检查并热更新（免覆盖文件、免重启），以及 CLI --update
  */
 (function () {
-  const EXT_VERSION = "1.1.6";
+  const EXT_VERSION = "1.1.7";
   const EXT_MARKER = "__AG_CLAUDE_LITE_EXT__";
   const REPO_SLUG = "1662604037/antigravity-claude-lite-theme";
   const REPO_BRANCH = "main";
@@ -18,6 +18,11 @@
   const KEY_COLOR = "ag_user_light_color";
   const KEY_EN = "ag_user_font_en";
   const KEY_ZH = "ag_user_font_zh";
+  const PREFS_COOKIE_KEY = "ag_cl_prefs";
+  const PREFS_COOKIE_MAX_AGE = 31536000;
+  const IDB_NAME = "ag_claude_lite_db";
+  const IDB_STORE = "prefs";
+  const IDB_KEY = "user_prefs";
   const KEY_HOT_VER = "ag_claude_lite_hot_ver";
   const KEY_HOT_CODE = "ag_claude_lite_hot_code";
   const KEY_UPD_META = "ag_claude_lite_upd_meta";
@@ -146,25 +151,202 @@
     }
   }
 
-  function isEnabled() {
-    return readStore(KEY_ENABLED) !== "off";
-  }
+  const KEY_PREFS_TS = "ag_cl_prefs_ts";
 
-  function getPrefs() {
-    const color = readStore(KEY_COLOR);
-    const en = (readStore(KEY_EN) || "").trim();
-    const zh = (readStore(KEY_ZH) || "").trim();
+  function normalizePrefs(raw) {
+    const r = raw && typeof raw === "object" ? raw : {};
+    const en = String(r.en || "").trim();
+    const zh = String(r.zh || "").trim();
     return {
-      enabled: isEnabled() ? "on" : "off",
-      color: color === "native" || color === "claude" ? color : "claude",
+      enabled: r.enabled === "off" ? "off" : "on",
+      color: r.color === "native" || r.color === "claude" ? r.color : "claude",
       en: en || "anthropic",
       zh: zh || "wenkai"
     };
   }
 
+  function readPrefsFromLocal() {
+    const enabled = readStore(KEY_ENABLED);
+    const color = readStore(KEY_COLOR);
+    const en = readStore(KEY_EN);
+    const zh = readStore(KEY_ZH);
+    if (enabled === null && color === null && en === null && zh === null) return null;
+    const ts = parseInt(readStore(KEY_PREFS_TS) || "0", 10) || 0;
+    return {
+      prefs: normalizePrefs({ enabled, color, en, zh }),
+      ts
+    };
+  }
+
+  function writePrefsToLocal(p, ts) {
+    writeStore(KEY_ENABLED, p.enabled);
+    writeStore(KEY_COLOR, p.color);
+    writeStore(KEY_EN, p.en);
+    writeStore(KEY_ZH, p.zh);
+    if (ts) writeStore(KEY_PREFS_TS, String(ts));
+  }
+
+  function readPrefsFromCookie() {
+    try {
+      if (typeof document === "undefined" || typeof document.cookie !== "string") return null;
+      const prefix = PREFS_COOKIE_KEY + "=";
+      const parts = document.cookie.split(";");
+      for (let i = 0; i < parts.length; i++) {
+        const part = parts[i].trim();
+        if (part.startsWith(prefix)) {
+          const raw = decodeURIComponent(part.slice(prefix.length));
+          const parsed = JSON.parse(raw);
+          if (parsed && typeof parsed === "object") {
+            return {
+              prefs: normalizePrefs(parsed),
+              ts: Number(parsed.ts) || 0
+            };
+          }
+        }
+      }
+    } catch (e) {}
+    return null;
+  }
+
+  function writePrefsToCookie(p, ts) {
+    try {
+      if (typeof document === "undefined" || typeof document.cookie !== "string") return;
+      const payload = JSON.stringify({
+        enabled: p.enabled,
+        color: p.color,
+        en: p.en,
+        zh: p.zh,
+        ts: ts || Date.now()
+      });
+      const isHttps = typeof window !== "undefined" && window.location && window.location.protocol === "https:";
+      const secureAttr = isHttps ? "; Secure" : "";
+      document.cookie = `${PREFS_COOKIE_KEY}=${encodeURIComponent(payload)}; Path=/; Max-Age=${PREFS_COOKIE_MAX_AGE}; SameSite=Lax${secureAttr}`;
+    } catch (e) {}
+  }
+
+  function openPrefsIdb() {
+    return new Promise((resolve) => {
+      try {
+        if (typeof indexedDB === "undefined") return resolve(null);
+        const req = indexedDB.open(IDB_NAME, 1);
+        req.onupgradeneeded = () => {
+          const db = req.result;
+          if (!db.objectStoreNames.contains(IDB_STORE)) {
+            db.createObjectStore(IDB_STORE);
+          }
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => resolve(null);
+      } catch (e) {
+        resolve(null);
+      }
+    });
+  }
+
+  async function writePrefsToIdb(p, ts) {
+    const db = await openPrefsIdb();
+    if (!db) return;
+    try {
+      const tx = db.transaction(IDB_STORE, "readwrite");
+      tx.objectStore(IDB_STORE).put({ prefs: p, ts: ts || Date.now() }, IDB_KEY);
+      tx.oncomplete = () => { try { db.close(); } catch (e) {} };
+      tx.onerror = () => { try { db.close(); } catch (e) {} };
+    } catch (e) {
+      try { db.close(); } catch (_) {}
+    }
+  }
+
+  async function readPrefsFromIdb() {
+    const db = await openPrefsIdb();
+    if (!db) return null;
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction(IDB_STORE, "readonly");
+        const req = tx.objectStore(IDB_STORE).get(IDB_KEY);
+        req.onsuccess = () => {
+          const val = req.result;
+          try { db.close(); } catch (e) {}
+          if (val && val.prefs && typeof val.prefs === "object") {
+            resolve({ prefs: normalizePrefs(val.prefs), ts: Number(val.ts) || 0 });
+          } else {
+            resolve(null);
+          }
+        };
+        req.onerror = () => {
+          try { db.close(); } catch (e) {}
+          resolve(null);
+        };
+      } catch (e) {
+        try { db.close(); } catch (_) {}
+        resolve(null);
+      }
+    });
+  }
+
+  let cachedPrefs = null;
+
+  function initPrefsSync() {
+    const local = readPrefsFromLocal();
+    const cookie = readPrefsFromCookie();
+    if (local && cookie) {
+      if (cookie.ts > local.ts) {
+        cachedPrefs = cookie.prefs;
+        writePrefsToLocal(cookie.prefs, cookie.ts);
+      } else {
+        cachedPrefs = local.prefs;
+        if (local.ts > cookie.ts || JSON.stringify(local.prefs) !== JSON.stringify(cookie.prefs)) {
+          writePrefsToCookie(local.prefs, local.ts || Date.now());
+        }
+      }
+    } else if (local) {
+      cachedPrefs = local.prefs;
+      const ts = local.ts || Date.now();
+      writePrefsToLocal(local.prefs, ts);
+      writePrefsToCookie(local.prefs, ts);
+    } else if (cookie) {
+      cachedPrefs = cookie.prefs;
+      const ts = cookie.ts || Date.now();
+      writePrefsToLocal(cookie.prefs, ts);
+    } else {
+      cachedPrefs = normalizePrefs({});
+      if (!IS_SUBFRAME) {
+        readPrefsFromIdb().then((idbRes) => {
+          if (!idbRes) return;
+          // 仅在仍无本地/Cookie记录时从 IndexedDB 恢复
+          if (!readPrefsFromLocal() && !readPrefsFromCookie()) {
+            cachedPrefs = idbRes.prefs;
+            const ts = idbRes.ts || Date.now();
+            writePrefsToLocal(idbRes.prefs, ts);
+            writePrefsToCookie(idbRes.prefs, ts);
+            applyColorStyle();
+            applyFontStyle();
+            syncRowState();
+          }
+        });
+      }
+    }
+  }
+
+  initPrefsSync();
+
+  function isEnabled() {
+    return (cachedPrefs ? cachedPrefs.enabled : readStore(KEY_ENABLED)) !== "off";
+  }
+
+  function getPrefs() {
+    if (!cachedPrefs) initPrefsSync();
+    return Object.assign({}, cachedPrefs);
+  }
+
   function setPref(kind, val) {
-    const keyMap = { enabled: KEY_ENABLED, color: KEY_COLOR, en: KEY_EN, zh: KEY_ZH };
-    writeStore(keyMap[kind], val);
+    const next = getPrefs();
+    next[kind] = val;
+    const normalized = normalizePrefs(next);
+    const ts = Date.now();
+    cachedPrefs = normalized;
+    writePrefsToLocal(normalized, ts);
+    writePrefsToCookie(normalized, ts);
+    writePrefsToIdb(normalized, ts);
     if (kind === "enabled") {
       applyColorStyle();
       applyFontStyle();
@@ -1490,7 +1672,20 @@
     obs.observe(document.body, { childList: true, subtree: true });
   }
 
+  function onStorageSync(ev) {
+    if (!ev || !ev.key || [KEY_ENABLED, KEY_COLOR, KEY_EN, KEY_ZH, KEY_PREFS_TS].includes(ev.key)) {
+      initPrefsSync();
+      applyColorStyle();
+      applyFontStyle();
+      syncRowState();
+    }
+  }
+  window.addEventListener("storage", onStorageSync);
+
   registerCleanup(() => {
+    try {
+      window.removeEventListener("storage", onStorageSync);
+    } catch (e) {}
     try {
       obs.disconnect();
     } catch (e) {}
