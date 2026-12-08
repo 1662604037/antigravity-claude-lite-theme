@@ -1,4 +1,4 @@
-// @ag-claude-lite-version 1.1.7
+// @ag-claude-lite-version 1.1.8
 // __AG_CLAUDE_LITE_EXT__
 /**
  * user/custom.js — 在系统设置「外观界面」提供轻量级独立开关与远程热更新：
@@ -9,7 +9,7 @@
  * 4) 扩展热更新：支持界面内一键检查并热更新（免覆盖文件、免重启），以及 CLI --update
  */
 (function () {
-  const EXT_VERSION = "1.1.7";
+  const EXT_VERSION = "1.1.8";
   const EXT_MARKER = "__AG_CLAUDE_LITE_EXT__";
   const REPO_SLUG = "1662604037/antigravity-claude-lite-theme";
   const REPO_BRANCH = "main";
@@ -540,6 +540,15 @@
         "  unicode-range: " + CJK_RANGE + ";",
         "}"
       );
+    } else if (zh === "qingke") {
+      parts.push(
+        "@font-face {",
+        "  font-family: \"AgUserCJK\";",
+        "  src: local(\"FZQingKeBenYueSongS-R-GB\"), local(\"方正清刻本悦宋简体\"), local(\"FZQKBYSJW--GB1-0\"), local(\"FZQingKeBenYueSongS\");",
+        "  font-weight: 100 900;",
+        "  unicode-range: " + CJK_RANGE + ";",
+        "}"
+      );
     } else if (zh !== "native") {
       const qZh = quoteCssFont(zh);
       parts.push(
@@ -552,17 +561,29 @@
       );
     }
 
+    if (en === "qingke") {
+      parts.push(
+        "@font-face {",
+        "  font-family: \"AgUserENQingKe\";",
+        "  src: local(\"FZQingKeBenYueSongS-R-GB\"), local(\"方正清刻本悦宋简体\"), local(\"FZQKBYSJW--GB1-0\"), local(\"FZQingKeBenYueSongS\");",
+        "  font-weight: 100 900;",
+        "}"
+      );
+    }
+
     const proseStack = [];
     // 先放带 CJK unicode-range 的 AgUserCJK，保证中文严格走中文字体、英文跳过后走英文字体
     if (zh !== "native") proseStack.push("\"AgUserCJK\"");
     if (en === "anthropic") {
       proseStack.push("\"Anthropic Serif\"");
+    } else if (en === "qingke") {
+      proseStack.push("\"AgUserENQingKe\"");
     } else if (en === "native") {
       proseStack.push("\"Google Sans Flex\"", "\"Inter\"");
     } else {
       proseStack.push(quoteCssFont(en));
     }
-    if (zh !== "native" && zh !== "wenkai" && zh !== "songti") {
+    if (zh !== "native" && zh !== "wenkai" && zh !== "songti" && zh !== "qingke") {
       proseStack.push(quoteCssFont(zh));
     }
     proseStack.push("\"PingFang SC\"", "\"Hiragino Sans GB\"");
@@ -576,6 +597,15 @@
     }
     if (zh === "wenkai") {
       monoStack.push("\"AgUserCJKMono\"");
+    } else if (zh === "qingke") {
+      parts.push(
+        "@font-face {",
+        "  font-family: \"AgUserCJK\";",
+        "  src: local(\"FZQingKeBenYueSongS-R-GB\"), local(\"方正清刻本悦宋简体\"), local(\"FZQKBYSJW--GB1-0\"), local(\"FZQingKeBenYueSongS\");",
+        "  font-weight: 100 900;",
+        "  unicode-range: " + CJK_RANGE + ";",
+        "}"
+      );
     } else if (zh !== "native") {
       monoStack.push("\"AgUserCJK\"");
     }
@@ -746,12 +776,14 @@
   const FONT_PRESETS = {
     en: [
       { value: "native", label: "原生默认", preview: "Google Sans / Inter", stack: "\"Google Sans Flex\", \"Inter\", -apple-system, sans-serif" },
-      { value: "anthropic", label: "Anthropic Serif", preview: "Claude 官方衬线", stack: "\"Anthropic Serif\", Georgia, serif" }
+      { value: "anthropic", label: "Anthropic Serif", preview: "Claude 官方衬线", stack: "\"Anthropic Serif\", Georgia, serif" },
+      { value: "qingke", label: "方正清刻本悦宋", preview: "FZQingKeBenYueSongS", stack: "\"FZQingKeBenYueSongS-R-GB\", \"方正清刻本悦宋简体\", Georgia, serif" }
     ],
     zh: [
       { value: "native", label: "原生默认", preview: "系统默认黑体", stack: "\"PingFang SC\", \"Hiragino Sans GB\", sans-serif" },
       { value: "wenkai", label: "霞鹜文楷", preview: "LXGW WenKai GB", stack: "\"LXGW WenKai GB\", \"LXGWWenKaiGB-Regular\", sans-serif" },
-      { value: "songti", label: "宋体", preview: "Songti SC / STSong", stack: "\"STSongti-SC-Regular\", \"Songti SC\", \"STSong\", \"SimSun\", serif" }
+      { value: "songti", label: "宋体", preview: "Songti SC / STSong", stack: "\"STSongti-SC-Regular\", \"Songti SC\", \"STSong\", \"SimSun\", serif" },
+      { value: "qingke", label: "方正清刻本悦宋", preview: "FZQingKeBenYueSongS", stack: "\"FZQingKeBenYueSongS-R-GB\", \"方正清刻本悦宋简体\", serif" }
     ]
   };
 
@@ -761,6 +793,7 @@
     "STHeiti", "Heiti SC", "STFangsong", "Baoli SC", "Hannotate SC", "HanziPen SC", "Lantinghei SC",
     "Libian SC", "Wawati SC", "Weibei SC", "Xingkai SC", "Yuanti SC", "Yuppy SC",
     "LXGW WenKai GB", "LXGW WenKai", "LXGW WenKai Mono GB", "LXGW WenKai Mono",
+    "FZQingKeBenYueSongS-R-GB", "方正清刻本悦宋简体",
     "Sarasa UI SC", "Sarasa Gothic SC", "Sarasa Term SC",
     "Noto Sans SC", "Noto Serif SC", "Noto Sans CJK SC", "Noto Serif CJK SC",
     "Source Han Sans SC", "Source Han Serif SC", "Source Han Sans CN", "Source Han Serif CN",
@@ -776,7 +809,7 @@
     "Courier New", "Source Code Pro", "IBM Plex Sans", "IBM Plex Serif", "IBM Plex Mono", "Hack"
   ];
 
-  const CJK_FONT_RE = /[\u4e00-\u9fff]|pingfang|hiragino|songti|kaiti|heiti|fangsong|yahei|jhenghei|simsun|simhei|dengxian|nsimsun|stsong|stkaiti|stheiti|stfangsong|baoli|hannotate|hanzipen|lantinghei|libian|wawati|weibei|xingkai|yuanti|yuppy|lxgw|wenkai|noto\s*(sans|serif)\s*(sc|tc|cjk)|source\s*han|sarasa|wenquanyi|smiley|apple\s*(li|sd)|biaukai|lihei|lisong|microsoft\s*(yahei|jhenghei)/i;
+  const CJK_FONT_RE = /[\u4e00-\u9fff]|pingfang|hiragino|songti|kaiti|heiti|fangsong|yahei|jhenghei|simsun|simhei|dengxian|nsimsun|stsong|stkaiti|stheiti|stfangsong|baoli|hannotate|hanzipen|lantinghei|libian|wawati|weibei|xingkai|yuanti|yuppy|lxgw|wenkai|fzqingke|方正清刻本|noto\s*(sans|serif)\s*(sc|tc|cjk)|source\s*han|sarasa|wenquanyi|smiley|apple\s*(li|sd)|biaukai|lihei|lisong|microsoft\s*(yahei|jhenghei)/i;
 
   let cachedSystemFonts = null;
   let systemFontsSource = "";
