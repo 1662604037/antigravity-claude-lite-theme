@@ -1,8 +1,8 @@
 {
   "name": "antigravity-claude-lite-theme",
-  "version": "1.1.8",
+  "version": "1.1.9",
   "changelog": [
-    "新增「方正清刻本悦宋 (FZQingKeBenYueSongS)」中英文预设字体选项，并兼容 macOS 字体族名与 PostScript 名映射"
+    "移除硬编码的方正清刻本悦宋预设，保持仅内置 Anthropic 与霞鹜文楷/宋体预设、其余字体动态读取系统字体列表的设计"
   ],
   "description": "Lightweight Claude warm-paper theme & split EN/CJK font toggles (Anthropic Serif/Mono + LXGW WenKai GB) for chuanban-antigravity-theme-patch.",
   "type": "module",
