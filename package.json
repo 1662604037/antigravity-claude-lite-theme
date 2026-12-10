@@ -1,8 +1,8 @@
 {
   "name": "antigravity-claude-lite-theme",
-  "version": "1.1.9",
+  "version": "1.1.10",
   "changelog": [
-    "移除硬编码的方正清刻本悦宋预设，保持仅内置 Anthropic 与霞鹜文楷/宋体预设、其余字体动态读取系统字体列表的设计"
+    "对齐基座 v6.3.12 性能规范：拆分跨类型祖先 :is() 与含组合子 :is() 链接/代码选择器，恢复 Blink Bloom 过滤器 O(1) 快速拒绝，消除 PDF 预览等大量 span 场景的祖先回溯开销"
   ],
   "description": "Lightweight Claude warm-paper theme & split EN/CJK font toggles (Anthropic Serif/Mono + LXGW WenKai GB) for chuanban-antigravity-theme-patch.",
   "type": "module",

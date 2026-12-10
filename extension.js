@@ -1,4 +1,4 @@
-// @ag-claude-lite-version 1.1.9
+// @ag-claude-lite-version 1.1.10
 // __AG_CLAUDE_LITE_EXT__
 /**
  * user/custom.js — 在系统设置「外观界面」提供轻量级独立开关与远程热更新：
@@ -9,7 +9,7 @@
  * 4) 扩展热更新：支持界面内一键检查并热更新（免覆盖文件、免重启），以及 CLI --update
  */
 (function () {
-  const EXT_VERSION = "1.1.9";
+  const EXT_VERSION = "1.1.10";
   const EXT_MARKER = "__AG_CLAUDE_LITE_EXT__";
   const REPO_SLUG = "1662604037/antigravity-claude-lite-theme";
   const REPO_BRANCH = "main";
@@ -378,6 +378,25 @@
       styleEl.id = COLOR_STYLE_ID;
       (document.head || document.documentElement).appendChild(styleEl);
     }
+    const lightPrefix = "html:not([data-ag-theme-mode=\"dark\"]):not(.dark)";
+    const inlineCodeSelectors = ["[data-markdown-root]", ".select-text", ".prose", ".markdown"]
+      .map((c) => `${lightPrefix} ${c} :not(pre) > code`)
+      .join(",\n");
+    const linkTargets = [
+      "a",
+      "a span",
+      "[data-uri^=\"file:\"]",
+      "[data-uri^=\"file:\"] span",
+      "[data-uri^=\"vscode-\"]",
+      "[data-uri^=\"vscode-\"] span",
+      "a.inline-pill[href^=\"file:\"]",
+      "a.inline-pill[href^=\"file:\"] span",
+      "a.inline-pill[href^=\"vscode-\"]",
+      "a.inline-pill[href^=\"vscode-\"] span"
+    ];
+    const linkSelectors = ["[data-markdown-root]", ".prose", ".markdown"]
+      .flatMap((c) => linkTargets.map((t) => `${lightPrefix} ${c} ${t}`))
+      .join(",\n");
     styleEl.textContent = [
       "html:not([data-ag-theme-mode=\"dark\"]):not(.dark),",
       "html:not([data-ag-theme-mode=\"dark\"]):not(.dark) body:not(.dark):not(.theme-dark) {",
@@ -462,14 +481,14 @@
       "  border: 1px solid rgba(217, 119, 87, 0.18) !important;",
       "  color: #1F1E1D !important;",
       "}",
-      "html:not([data-ag-theme-mode=\"dark\"]):not(.dark) :is([data-markdown-root], .select-text, .prose, .markdown) :not(pre) > code {",
+      inlineCodeSelectors + " {",
       "  background-color: #F2F1EE !important;",
       "  border: 1px solid #C6C5C0 !important;",
       "  border-radius: 5px !important;",
       "  padding: 0.06em 0.35em !important;",
       "  color: #1F1E1D !important;",
       "}",
-      "html:not([data-ag-theme-mode=\"dark\"]):not(.dark) :is([data-markdown-root], .prose, .markdown) :is(a, a span, [data-uri^=\"file:\"], [data-uri^=\"file:\"] span, [data-uri^=\"vscode-\"], [data-uri^=\"vscode-\"] span, a.inline-pill[href^=\"file:\"], a.inline-pill[href^=\"file:\"] span, a.inline-pill[href^=\"vscode-\"], a.inline-pill[href^=\"vscode-\"] span) {",
+      linkSelectors + " {",
       "  color: #B85E43 !important;",
       "  text-decoration-color: rgba(184, 94, 67, 0.45) !important;",
       "}",
@@ -584,6 +603,14 @@
     const uiFontStr = proseStack.join(", ");
     const monoFontStr = monoStack.join(", ");
 
+    const monoTargets = ["code", "pre", "kbd", "samp", ".font-mono"];
+    const monoScopedSelectors = ["[data-markdown-root]", ".select-text"]
+      .flatMap((c) => monoTargets.map((t) => c + " " + t));
+    const monoSelectors = [
+      "code", "pre", "kbd", "samp", ".font-mono",
+      ".monaco-editor input", ".monaco-editor textarea"
+    ].concat(monoScopedSelectors).join(", ");
+
     parts.push(
       ":root, html, body, body[data-agy-theme], body[data-agy-font], body[data-agy-font] :where(.font-sans) {",
       "  --font-sans: " + uiFontStr + " !important;",
@@ -616,7 +643,7 @@
       "#ag-titlebar-quota-pill {",
       "  font-family: var(--font-sans) !important;",
       "}",
-      "code, pre, kbd, samp, .font-mono, .monaco-editor input, .monaco-editor textarea, :is([data-markdown-root], .select-text) :is(code, pre, kbd, samp, .font-mono) {",
+      monoSelectors + " {",
       "  font-family: var(--font-mono) !important;",
       "}"
     );
