@@ -1,4 +1,4 @@
-// @ag-claude-lite-version 1.1.10
+// @ag-claude-lite-version 1.1.11
 // __AG_CLAUDE_LITE_EXT__
 /**
  * user/custom.js — 在系统设置「外观界面」提供轻量级独立开关与远程热更新：
@@ -9,7 +9,7 @@
  * 4) 扩展热更新：支持界面内一键检查并热更新（免覆盖文件、免重启），以及 CLI --update
  */
 (function () {
-  const EXT_VERSION = "1.1.10";
+  const EXT_VERSION = "1.1.11";
   const EXT_MARKER = "__AG_CLAUDE_LITE_EXT__";
   const REPO_SLUG = "1662604037/antigravity-claude-lite-theme";
   const REPO_BRANCH = "main";
@@ -620,6 +620,9 @@
       "  --font-mono: " + monoFontStr + " !important;",
       "  --editor-font-family: var(--font-mono) !important;",
       "  --default-mono-font-family: var(--font-mono) !important;",
+      "  --sdk-font-family: var(--font-sans) !important;",
+      "  --sdk-font-family-mono: var(--font-mono) !important;",
+      "  --sdk-comment-font-family: var(--font-sans) !important;",
       "}",
       "html, body, body[data-agy-font], button, select, nav, header, aside, input:not(.font-mono), textarea:not(.font-mono) {",
       "  font-family: var(--font-sans) !important;",
@@ -639,8 +642,7 @@
       "#ag-quota-tooltip .ag-qb-pool-card .ag-qb-detail-reset,",
       "#ag-quota-tooltip .ag-qb-pool-card .ag-qb-tt-ring-pct,",
       "#ag-quota-tooltip .ag-qb-pool-card .ag-qb-tt-ring-label,",
-      "#ag-quota-tooltip .ag-qb-pool-card .ag-qb-tt-ring-reset,",
-      "#ag-titlebar-quota-pill {",
+      "#ag-quota-tooltip .ag-qb-pool-card .ag-qb-tt-ring-reset {",
       "  font-family: var(--font-sans) !important;",
       "}",
       monoSelectors + " {",
