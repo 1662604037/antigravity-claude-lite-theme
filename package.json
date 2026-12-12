@@ -1,9 +1,9 @@
 {
   "name": "antigravity-claude-lite-theme",
-  "version": "1.1.11",
+  "version": "1.1.12",
   "changelog": [
-    "适配基座 v6.3.16 与 Antigravity 2.40.0：补齐 --sdk-font-family / --sdk-font-family-mono / --sdk-comment-font-family 字体变量",
-    "清理基座已废弃的 #ag-titlebar-quota-pill 选择器"
+    "中文字体新增「跟随英文字体」选项（单字体/合体字体模式），跳过 unicode-range 切片并保留完整多字重映射",
+    "中英选择同一字体时自动走单字体直出，并动态提示当前字体渲染模式"
   ],
   "description": "Lightweight Claude warm-paper theme & split EN/CJK font toggles (Anthropic Serif/Mono + LXGW WenKai GB) for chuanban-antigravity-theme-patch.",
   "type": "module",

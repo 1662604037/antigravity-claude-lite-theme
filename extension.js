@@ -1,15 +1,15 @@
-// @ag-claude-lite-version 1.1.11
+// @ag-claude-lite-version 1.1.12
 // __AG_CLAUDE_LITE_EXT__
 /**
  * user/custom.js — 在系统设置「外观界面」提供轻量级独立开关与远程热更新：
  * 0) 总开关：[ 关闭 | 开启 ]（关闭后完全停用本扩展，恢复原生外观）
  * 1) 轻量配色：[ 原生 | Claude 暖白 ]（仅注入 :root 纯 CSS 变量，零重型选择器）
  * 2) 英文字体：自由选择列表（原生、Anthropic Serif、系统全部字体 / 自定义）
- * 3) 中文字体：自由选择列表（原生、霞鹜文楷、宋体、系统全部字体 / 自定义）
+ * 3) 中文字体：自由选择列表（原生、跟随英文字体、霞鹜文楷、宋体、系统全部字体 / 自定义）
  * 4) 扩展热更新：支持界面内一键检查并热更新（免覆盖文件、免重启），以及 CLI --update
  */
 (function () {
-  const EXT_VERSION = "1.1.11";
+  const EXT_VERSION = "1.1.12";
   const EXT_MARKER = "__AG_CLAUDE_LITE_EXT__";
   const REPO_SLUG = "1662604037/antigravity-claude-lite-theme";
   const REPO_BRANCH = "main";
@@ -508,10 +508,17 @@
     return "\"" + escapeCssStr(name) + "\"";
   }
 
+  function isUnifiedFontMode(en, zh) {
+    if (zh === "follow-en") return true;
+    if (zh !== "native" && en !== "native" && zh === en) return true;
+    return false;
+  }
+
   function applyFontStyle() {
     const { enabled, en, zh } = getPrefs();
     let styleEl = document.getElementById(FONT_STYLE_ID);
-    if (enabled === "off" || (en === "native" && zh === "native")) {
+    const unified = isUnifiedFontMode(en, zh);
+    if (enabled === "off" || (en === "native" && (zh === "native" || unified))) {
       if (styleEl) styleEl.remove();
       return;
     }
@@ -523,57 +530,60 @@
 
     const CJK_RANGE = "U+2E80-2EFF, U+3000-303F, U+3400-4DBF, U+4E00-9FFF, U+F900-FAFF, U+FF00-FFEF";
     const parts = [];
-    if (zh === "wenkai") {
-      parts.push(
-        "@font-face {",
-        "  font-family: \"AgUserCJK\";",
-        "  src: local(\"LXGW WenKai GB\"), local(\"LXGWWenKaiGB-Regular\");",
-        "  font-weight: 100 499;",
-        "  unicode-range: " + CJK_RANGE + ";",
-        "}",
-        "@font-face {",
-        "  font-family: \"AgUserCJK\";",
-        "  src: local(\"LXGW WenKai GB Medium\"), local(\"LXGWWenKaiGB-Medium\"), local(\"LXGW WenKai GB\");",
-        "  font-weight: 500 900;",
-        "  unicode-range: " + CJK_RANGE + ";",
-        "}",
-        "@font-face {",
-        "  font-family: \"AgUserCJKMono\";",
-        "  src: local(\"LXGW WenKai Mono GB\"), local(\"LXGWWenKaiMonoGB-Regular\");",
-        "  font-weight: 100 900;",
-        "  unicode-range: " + CJK_RANGE + ";",
-        "}"
-      );
-    } else if (zh === "songti") {
-      parts.push(
-        "@font-face {",
-        "  font-family: \"AgUserCJK\";",
-        "  src: local(\"STSongti-SC-Regular\"), local(\"Songti SC Regular\"), local(\"STSong\"), local(\"SimSun\"), local(\"Noto Serif CJK SC\");",
-        "  font-weight: 100 599;",
-        "  unicode-range: " + CJK_RANGE + ";",
-        "}",
-        "@font-face {",
-        "  font-family: \"AgUserCJK\";",
-        "  src: local(\"STSongti-SC-Bold\"), local(\"Songti SC Bold\"), local(\"STSongti-SC-Regular\"), local(\"Songti SC Regular\"), local(\"STSong\"), local(\"SimSun-ExtB\"), local(\"SimSun\"), local(\"Noto Serif CJK SC Bold\"), local(\"Noto Serif CJK SC\");",
-        "  font-weight: 600 900;",
-        "  unicode-range: " + CJK_RANGE + ";",
-        "}"
-      );
-    } else if (zh !== "native") {
-      const qZh = quoteCssFont(zh);
-      parts.push(
-        "@font-face {",
-        "  font-family: \"AgUserCJK\";",
-        "  src: local(" + qZh + ");",
-        "  font-weight: 100 900;",
-        "  unicode-range: " + CJK_RANGE + ";",
-        "}"
-      );
+    if (!unified) {
+      if (zh === "wenkai") {
+        parts.push(
+          "@font-face {",
+          "  font-family: \"AgUserCJK\";",
+          "  src: local(\"LXGW WenKai GB\"), local(\"LXGWWenKaiGB-Regular\");",
+          "  font-weight: 100 499;",
+          "  unicode-range: " + CJK_RANGE + ";",
+          "}",
+          "@font-face {",
+          "  font-family: \"AgUserCJK\";",
+          "  src: local(\"LXGW WenKai GB Medium\"), local(\"LXGWWenKaiGB-Medium\"), local(\"LXGW WenKai GB\");",
+          "  font-weight: 500 900;",
+          "  unicode-range: " + CJK_RANGE + ";",
+          "}",
+          "@font-face {",
+          "  font-family: \"AgUserCJKMono\";",
+          "  src: local(\"LXGW WenKai Mono GB\"), local(\"LXGWWenKaiMonoGB-Regular\");",
+          "  font-weight: 100 900;",
+          "  unicode-range: " + CJK_RANGE + ";",
+          "}"
+        );
+      } else if (zh === "songti") {
+        parts.push(
+          "@font-face {",
+          "  font-family: \"AgUserCJK\";",
+          "  src: local(\"STSongti-SC-Regular\"), local(\"Songti SC Regular\"), local(\"STSong\"), local(\"SimSun\"), local(\"Noto Serif CJK SC\");",
+          "  font-weight: 100 599;",
+          "  unicode-range: " + CJK_RANGE + ";",
+          "}",
+          "@font-face {",
+          "  font-family: \"AgUserCJK\";",
+          "  src: local(\"STSongti-SC-Bold\"), local(\"Songti SC Bold\"), local(\"STSongti-SC-Regular\"), local(\"Songti SC Regular\"), local(\"STSong\"), local(\"SimSun-ExtB\"), local(\"SimSun\"), local(\"Noto Serif CJK SC Bold\"), local(\"Noto Serif CJK SC\");",
+          "  font-weight: 600 900;",
+          "  unicode-range: " + CJK_RANGE + ";",
+          "}"
+        );
+      } else if (zh !== "native") {
+        const qZh = quoteCssFont(zh);
+        parts.push(
+          "@font-face {",
+          "  font-family: \"AgUserCJK\";",
+          "  src: local(" + qZh + ");",
+          "  font-weight: 100 900;",
+          "  unicode-range: " + CJK_RANGE + ";",
+          "}"
+        );
+      }
     }
 
     const proseStack = [];
-    // 先放带 CJK unicode-range 的 AgUserCJK，保证中文严格走中文字体、英文跳过后走英文字体
-    if (zh !== "native") proseStack.push("\"AgUserCJK\"");
+    // 分体模式：先放带 CJK unicode-range 的 AgUserCJK，保证中文严格走中文字体、英文跳过后走英文字体
+    // 单字体模式：跳过 unicode-range 切片，原生直出单一字体族以保留完整多字重与标点一致性
+    if (!unified && zh !== "native") proseStack.push("\"AgUserCJK\"");
     if (en === "anthropic") {
       proseStack.push("\"Anthropic Serif\"");
     } else if (en === "native") {
@@ -581,7 +591,7 @@
     } else {
       proseStack.push(quoteCssFont(en));
     }
-    if (zh !== "native" && zh !== "wenkai" && zh !== "songti") {
+    if (!unified && zh !== "native" && zh !== "wenkai" && zh !== "songti") {
       proseStack.push(quoteCssFont(zh));
     }
     proseStack.push("\"PingFang SC\"", "\"Hiragino Sans GB\"");
@@ -593,10 +603,12 @@
     } else if (en !== "native" && /mono|code|courier|menlo|consolas|fira|jetbrains|cascadia|hack|inconsolata|iosevka|sarasa|等宽/i.test(en)) {
       monoStack.push(quoteCssFont(en));
     }
-    if (zh === "wenkai") {
-      monoStack.push("\"AgUserCJKMono\"");
-    } else if (zh !== "native") {
-      monoStack.push("\"AgUserCJK\"");
+    if (!unified) {
+      if (zh === "wenkai") {
+        monoStack.push("\"AgUserCJKMono\"");
+      } else if (zh !== "native") {
+        monoStack.push("\"AgUserCJK\"");
+      }
     }
     monoStack.push("\"SF Mono\"", "ui-monospace", "SFMono-Regular", "Menlo", "Monaco", "Consolas", "monospace");
 
@@ -779,6 +791,7 @@
     ],
     zh: [
       { value: "native", label: "原生默认", preview: "系统默认黑体", stack: "\"PingFang SC\", \"Hiragino Sans GB\", sans-serif" },
+      { value: "follow-en", label: "跟随英文字体", preview: "适合中英合体字体", stack: "inherit" },
       { value: "wenkai", label: "霞鹜文楷", preview: "LXGW WenKai GB", stack: "\"LXGW WenKai GB\", \"LXGWWenKaiGB-Regular\", sans-serif" },
       { value: "songti", label: "宋体", preview: "Songti SC / STSong", stack: "\"STSongti-SC-Regular\", \"Songti SC\", \"STSong\", \"SimSun\", serif" }
     ]
@@ -1125,7 +1138,7 @@
     }
 
     if (primarySys.length > 0) {
-      addGroupTitle(kind === "zh" ? "系统中的文字体" : "系统英文字体");
+      addGroupTitle(kind === "zh" ? "系统中文字体" : "系统英文字体");
       for (const f of primarySys) {
         listEl.appendChild(
           makeItemBtn(
@@ -1296,6 +1309,7 @@
       openFontDrawers.en = false;
       openFontDrawers.zh = false;
     }
+    const unified = isUnifiedFontMode(prefs.en, prefs.zh);
     document.querySelectorAll("[" + ROW_ATTR + "]").forEach((row) => {
       const kind = row.getAttribute("data-ag-font-kind");
       if (kind !== "enabled") {
@@ -1306,6 +1320,25 @@
           desc.textContent = off
             ? "已停用：已移除全部样式与字体注入，当前为完全原生外观"
             : "开启后按下方配置生效；关闭后相当于未安装本扩展，完全原生";
+        }
+      }
+      if (kind === "en" || kind === "zh") {
+        const desc = row.querySelector("[data-ag-cl-desc]");
+        if (desc) {
+          if (kind === "en") {
+            desc.textContent =
+              unified && prefs.en !== "native"
+                ? "单字体模式：中英文共同使用此字体（保留完整字重）"
+                : "作用于英文与数字（中文由下方单独控制）";
+          } else {
+            if (unified && prefs.en === "native") {
+              desc.textContent = "已跟随英文字体（当前均为原生默认，零额外样式注入）";
+            } else if (unified) {
+              desc.textContent = "已跟随「" + getFontDisplayLabel("en", prefs.en) + "」，不做中英拆分，直接按原字体完整渲染";
+            } else {
+              desc.textContent = "仅作用于中文字符；若用中英合体字体，请选「跟随英文字体」";
+            }
+          }
         }
       }
       const current = prefs[kind];
@@ -1623,14 +1656,14 @@
       anchorRow,
       "en",
       "英文字体",
-      "自由选择英文与代码字体（不影响中文）"
+      "作用于英文与数字（中文由下方单独控制）"
     );
     const enDrawer = buildFontDrawer("en");
     const zhRow = buildFontPickerRow(
       anchorRow,
       "zh",
       "中文字体",
-      "自由选择中文字体（不影响英文）"
+      "仅作用于中文字符；若用中英合体字体，请选「跟随英文字体」"
     );
     const zhDrawer = buildFontDrawer("zh");
     const updRow = buildUpdateRow(anchorRow);

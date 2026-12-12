@@ -14,10 +14,11 @@
 
 1. **轻量配色**：`[ 原生 | Claude 暖白 ]`
    - 复刻 `absolutely` 暖白画布（`#FCFCFB`）、暖燕麦侧栏（`#F7F5F0`）、陶土橙主按钮（`#D97757`）、输入框暖陶土描边、用户气泡、行内代码与引用块，剔除所有高开销 `text-shadow` 与深层选择器。
-2. **英文字体**：`[ 原生 | Anthropic ]`
-   - 全局切换为 `Anthropic Serif`（正文/UI）与 `Anthropic Mono`（代码/等宽），不干扰中文。
-3. **中文字体**：`[ 原生 | 霞鹜文楷 ]`
-   - 通过 CSS `unicode-range` 仅作用于中文字符与中文标点，全局切换为 `LXGW WenKai GB` / `LXGW WenKai Mono GB`，与 `Anthropic Serif` 气质高度契合，不干扰英文。
+2. **英文字体**：支持预设（`原生默认` / `Anthropic Serif`）与本机全部系统字体
+   - 分体模式下作用于英文与数字（选 `Anthropic Serif` 时代码/等宽同步使用 `Anthropic Mono`），不干扰中文。
+3. **中文字体**：支持预设（`原生默认` / `跟随英文字体` / `霞鹜文楷` / `宋体`）与本机全部系统字体
+   - **分体渲染**：中文字体通过 CSS `unicode-range` 仅接管 CJK 字符与中文标点，其余字符自然落到英文字体（例如 `Anthropic Serif` + `LXGW WenKai GB`）。
+   - **单字体 / 合体字体**：若你使用中英合并字体，将中文字体设为「跟随英文字体」（或中英选同一字体），扩展会自动跳过 `unicode-range` 切片，原生直出单一字体族以保留完整的 Regular / Medium / Bold 多字重映射与标点一致性。
 4. **远程热更新（免覆盖、免重启）**：
    - **界面内热更新**：设置面板新增「Claude 轻量扩展」版本行，支持点击「检查更新 → 立即热更新」，直接从 GitHub / jsDelivr 拉取最新 `extension.js` 并就地卸载旧版、热挂载新版（24 小时后台静默检查一次）。
    - **命令行一键热更新**：若受网络环境或页面策略限制无法前端直连，运行 `node install.mjs --update` 或独立脚本 `node ~/.gemini/antigravity/theme-patch/user/claude-lite-update.mjs`，写入 `user/custom.js` 后由船板基座在 2.5 秒内自动热重载。
