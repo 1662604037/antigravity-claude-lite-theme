@@ -1,4 +1,4 @@
-// @ag-claude-lite-version 1.1.12
+// @ag-claude-lite-version 1.1.13
 // __AG_CLAUDE_LITE_EXT__
 /**
  * user/custom.js — 在系统设置「外观界面」提供轻量级独立开关与远程热更新：
@@ -9,7 +9,7 @@
  * 4) 扩展热更新：支持界面内一键检查并热更新（免覆盖文件、免重启），以及 CLI --update
  */
 (function () {
-  const EXT_VERSION = "1.1.12";
+  const EXT_VERSION = "1.1.13";
   const EXT_MARKER = "__AG_CLAUDE_LITE_EXT__";
   const REPO_SLUG = "1662604037/antigravity-claude-lite-theme";
   const REPO_BRANCH = "main";
@@ -145,10 +145,24 @@
       }
     };
 
+  let disposed = false;
+  let updateCheckTimer = 0;
+
   function registerCleanup(fn) {
     if (typeof fn === "function") {
       activeRegistry.cleanups.push(fn);
     }
+  }
+
+  function scheduleSilentUpdateCheck() {
+    if (disposed || IS_SUBFRAME || !isEnabled()) return;
+    const meta = readUpdateMeta();
+    if (meta.checkedAt && Date.now() - meta.checkedAt <= CHECK_INTERVAL_MS) return;
+    if (updateCheckTimer) clearTimeout(updateCheckTimer);
+    updateCheckTimer = setTimeout(() => {
+      updateCheckTimer = 0;
+      if (!disposed && isEnabled()) checkRemoteUpdate(true);
+    }, 3000);
   }
 
   const KEY_PREFS_TS = "ag_cl_prefs_ts";
@@ -311,7 +325,7 @@
       cachedPrefs = normalizePrefs({});
       if (!IS_SUBFRAME) {
         readPrefsFromIdb().then((idbRes) => {
-          if (!idbRes) return;
+          if (disposed || !idbRes) return;
           // 仅在仍无本地/Cookie记录时从 IndexedDB 恢复
           if (!readPrefsFromLocal() && !readPrefsFromCookie()) {
             cachedPrefs = idbRes.prefs;
@@ -351,12 +365,7 @@
       applyColorStyle();
       applyFontStyle();
       if (val === "on") {
-        const meta = readUpdateMeta();
-        if (!meta.checkedAt || Date.now() - meta.checkedAt > CHECK_INTERVAL_MS) {
-          setTimeout(() => {
-            if (isEnabled()) checkRemoteUpdate(true);
-          }, 3000);
-        }
+        scheduleSilentUpdateCheck();
       }
     } else if (kind === "color") {
       applyColorStyle();
@@ -388,11 +397,7 @@
       "[data-uri^=\"file:\"]",
       "[data-uri^=\"file:\"] span",
       "[data-uri^=\"vscode-\"]",
-      "[data-uri^=\"vscode-\"] span",
-      "a.inline-pill[href^=\"file:\"]",
-      "a.inline-pill[href^=\"file:\"] span",
-      "a.inline-pill[href^=\"vscode-\"]",
-      "a.inline-pill[href^=\"vscode-\"] span"
+      "[data-uri^=\"vscode-\"] span"
     ];
     const linkSelectors = ["[data-markdown-root]", ".prose", ".markdown"]
       .flatMap((c) => linkTargets.map((t) => `${lightPrefix} ${c} ${t}`))
@@ -432,6 +437,7 @@
       "  --home-glow: transparent !important;",
       "  --code-foreground: #262422 !important;",
       "  --link: #B85E43 !important;",
+      "  --color-link: #B85E43 !important;",
       "}",
       "html:not([data-ag-theme-mode=\"dark\"]):not(.dark) .agy-card[data-ag-appearance-card=\"1\"] {",
       "  --ag-plugin-box-border: rgba(31, 30, 29, 0.13) !important;",
@@ -610,7 +616,15 @@
         monoStack.push("\"AgUserCJK\"");
       }
     }
-    monoStack.push("\"SF Mono\"", "ui-monospace", "SFMono-Regular", "Menlo", "Monaco", "Consolas", "monospace");
+    monoStack.push("\"SF Mono\"", "ui-monospace", "SFMono-Regular", "Menlo", "Monaco", "Consolas");
+    if (unified && en !== "native" && en !== "anthropic") {
+      if (/wenkai|文楷/i.test(en)) {
+        monoStack.push("\"LXGW WenKai Mono GB\"", "\"LXGWWenKaiMonoGB-Regular\"");
+      } else if (isCjkFontName(en)) {
+        monoStack.push(quoteCssFont(en));
+      }
+    }
+    monoStack.push("monospace");
 
     const uiFontStr = proseStack.join(", ");
     const monoFontStr = monoStack.join(", ");
@@ -825,6 +839,8 @@
   let systemFontsLoading = false;
   const openFontDrawers = { en: false, zh: false };
   const fontSearchTerms = { en: "", zh: "" };
+  const fontSearchTimers = { en: 0, zh: 0 };
+  const drawerRenderKeys = { en: "", zh: "" };
 
   function isCjkFontName(name) {
     return CJK_FONT_RE.test(String(name || ""));
@@ -1015,7 +1031,6 @@
       "  display: inline-flex;",
       "  align-items: center;",
       "  gap: 8px;",
-      "  shrink: 0;",
       "  flex-shrink: 0;",
       "}",
       ".ag-cl-font-item-preview {",
@@ -1051,11 +1066,33 @@
     const qLower = query.toLowerCase();
     const presets = FONT_PRESETS[kind] || [];
     const presetValues = new Set(presets.map((p) => p.value));
+    const sysFonts = cachedSystemFonts || [];
+    const inSys = sysFonts.some((f) => f.family === currentVal);
+    const customCurrent = !presetValues.has(currentVal) && !inSys ? currentVal : "";
+    const renderKey = [
+      qLower,
+      systemFontsSource,
+      sysFonts.length,
+      systemFontsLoading ? "1" : "0",
+      customCurrent
+    ].join("\0");
+
+    if (drawerRenderKeys[kind] === renderKey && listEl.childElementCount > 0) {
+      listEl.querySelectorAll("[data-ag-font-val]").forEach((btn) => {
+        const active = btn.getAttribute("data-ag-font-val") === currentVal;
+        btn.classList.toggle("is-active", active);
+        const check = btn.querySelector(".ag-cl-font-item-check");
+        if (check) check.textContent = active ? "✓" : "";
+      });
+      return;
+    }
+    drawerRenderKeys[kind] = renderKey;
 
     const makeItemBtn = (value, label, previewText, fontCss) => {
       const active = currentVal === value;
       const btn = document.createElement("button");
       btn.type = "button";
+      btn.setAttribute("data-ag-font-val", value);
       btn.className = active ? "ag-cl-font-item is-active" : "ag-cl-font-item";
 
       const nameSpan = document.createElement("span");
@@ -1110,9 +1147,7 @@
     }
 
     // 2. 当前已选的自定义字体（若不在预设与系统列表中）
-    const sysFonts = cachedSystemFonts || [];
-    const inSys = sysFonts.some((f) => f.family === currentVal);
-    if (!presetValues.has(currentVal) && !inSys && (!qLower || currentVal.toLowerCase().includes(qLower))) {
+    if (customCurrent && (!qLower || currentVal.toLowerCase().includes(qLower))) {
       addGroupTitle("当前自定义字体");
       listEl.appendChild(
         makeItemBtn(
@@ -1206,7 +1241,11 @@
     input.placeholder = kind === "zh" ? "搜索系统字体或输入字体名（如 PingFang SC）..." : "搜索系统字体或输入字体名（如 Georgia）...";
     input.addEventListener("input", () => {
       fontSearchTerms[kind] = input.value;
-      renderFontDrawer(kind);
+      if (fontSearchTimers[kind]) clearTimeout(fontSearchTimers[kind]);
+      fontSearchTimers[kind] = setTimeout(() => {
+        fontSearchTimers[kind] = 0;
+        if (!disposed) renderFontDrawer(kind);
+      }, 100);
     });
     input.addEventListener("keydown", (ev) => {
       if (ev.key === "Enter") {
@@ -1290,9 +1329,15 @@
       openFontDrawers.en = false;
       openFontDrawers.zh = false;
       openFontDrawers[kind] = nextOpen;
+      let loadPromise = null;
+      if (nextOpen && !cachedSystemFonts) {
+        loadPromise = loadSystemFonts(false);
+      }
       syncRowState();
-      if (nextOpen) {
-        loadSystemFonts(false).then(() => renderFontDrawer(kind));
+      if (loadPromise) {
+        loadPromise.then(() => {
+          if (!disposed) renderFontDrawer(kind);
+        });
       }
     });
 
@@ -1712,14 +1757,7 @@
   ensureSettingsRows();
 
   // 每 24 小时后台静默检查一次（不阻塞渲染）
-  if (isEnabled()) {
-    const meta = readUpdateMeta();
-    if (!meta.checkedAt || Date.now() - meta.checkedAt > CHECK_INTERVAL_MS) {
-      setTimeout(() => {
-        if (isEnabled()) checkRemoteUpdate(true);
-      }, 3000);
-    }
-  }
+  scheduleSilentUpdateCheck();
 
   let rafId = 0;
   const agyCards = document.getElementsByClassName("agy-card");
@@ -1745,6 +1783,21 @@
   window.addEventListener("storage", onStorageSync);
 
   registerCleanup(() => {
+    disposed = true;
+    if (updateCheckTimer) {
+      clearTimeout(updateCheckTimer);
+      updateCheckTimer = 0;
+    }
+    if (fontSearchTimers.en) {
+      clearTimeout(fontSearchTimers.en);
+      fontSearchTimers.en = 0;
+    }
+    if (fontSearchTimers.zh) {
+      clearTimeout(fontSearchTimers.zh);
+      fontSearchTimers.zh = 0;
+    }
+    drawerRenderKeys.en = "";
+    drawerRenderKeys.zh = "";
     try {
       window.removeEventListener("storage", onStorageSync);
     } catch (e) {}

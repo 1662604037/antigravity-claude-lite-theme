@@ -165,7 +165,7 @@ async function install(fromRemote = false) {
   console.log("\n[Done] 完成！已触发基座热重载（无需重启 Antigravity），设置面板新增：");
   console.log("  - 轻量配色：[ 原生 | Claude 暖白 ]");
   console.log("  - 英文字体：自由选择列表（原生 / Anthropic Serif / 系统字体）");
-  console.log("  - 中文字体：自由选择列表（原生 / 霞鹜文楷 / 宋体 / 系统字体）");
+  console.log("  - 中文字体：自由选择列表（原生 / 跟随英文字体 / 霞鹜文楷 / 宋体 / 系统字体）");
   console.log("  - 扩展热更新：支持界面内「检查更新 / 立即热更新」及 CLI `--update`");
 }
 
