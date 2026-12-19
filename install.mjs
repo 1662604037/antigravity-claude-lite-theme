@@ -55,23 +55,107 @@ function runVerifyIfPresent() {
   }
 }
 
+function detectSystemProxy() {
+  const envProxy =
+    process.env.HTTPS_PROXY ||
+    process.env.https_proxy ||
+    process.env.ALL_PROXY ||
+    process.env.all_proxy ||
+    process.env.HTTP_PROXY ||
+    process.env.http_proxy ||
+    "";
+  if (envProxy.trim()) {
+    return { url: envProxy.trim(), fromEnv: true };
+  }
+  try {
+    if (process.platform === "darwin") {
+      const out = execFileSync("scutil", ["--proxy"], { encoding: "utf8", timeout: 2000 });
+      const getVal = (k) => {
+        const m = out.match(new RegExp(`^\\s*${k}\\s*:\\s*(.+)$`, "m"));
+        return m ? m[1].trim() : "";
+      };
+      if (getVal("HTTPSEnable") === "1" && getVal("HTTPSProxy") && getVal("HTTPSPort")) {
+        return { url: `http://${getVal("HTTPSProxy")}:${getVal("HTTPSPort")}`, fromEnv: false };
+      }
+      if (getVal("HTTPEnable") === "1" && getVal("HTTPProxy") && getVal("HTTPPort")) {
+        return { url: `http://${getVal("HTTPProxy")}:${getVal("HTTPPort")}`, fromEnv: false };
+      }
+      if (getVal("SOCKSEnable") === "1" && getVal("SOCKSProxy") && getVal("SOCKSPort")) {
+        return { url: `socks5h://${getVal("SOCKSProxy")}:${getVal("SOCKSPort")}`, fromEnv: false };
+      }
+    } else if (process.platform === "win32") {
+      const enableOut = execFileSync(
+        "reg",
+        ["query", "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings", "/v", "ProxyEnable"],
+        { encoding: "utf8", timeout: 2000 }
+      );
+      if (/0x1\b/i.test(enableOut)) {
+        const serverOut = execFileSync(
+          "reg",
+          ["query", "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings", "/v", "ProxyServer"],
+          { encoding: "utf8", timeout: 2000 }
+        );
+        const m = serverOut.match(/ProxyServer\s+REG_SZ\s+(.+)/i);
+        if (m && m[1].trim()) {
+          const raw = m[1].trim();
+          const httpsPart = raw.split(";").find((s) => /^https=/i.test(s));
+          const picked = httpsPart ? httpsPart.replace(/^https=/i, "") : raw.split(";")[0].replace(/^http=/i, "");
+          if (picked) {
+            return { url: /^[a-z]+:\/\//i.test(picked) ? picked : `http://${picked}`, fromEnv: false };
+          }
+        }
+      }
+    }
+  } catch (_) {}
+  return { url: "", fromEnv: false };
+}
+
+function fetchViaCurl(url, proxyInfo) {
+  const curlBin = process.platform === "win32" ? "curl.exe" : "curl";
+  const curlArgs = ["-fsSL", "--connect-timeout", "5", "--max-time", "10", "-H", "Cache-Control: no-cache"];
+  if (proxyInfo && proxyInfo.url && !proxyInfo.fromEnv) {
+    curlArgs.push("--proxy", proxyInfo.url);
+  }
+  curlArgs.push(url);
+  const res = spawnSync(curlBin, curlArgs, { encoding: "utf8", timeout: 12000, maxBuffer: 4 * 1024 * 1024 });
+  if (res.error) throw res.error;
+  if (res.status !== 0) {
+    const detail = (res.stderr || "").trim().split("\n")[0] || `exit ${res.status}`;
+    throw new Error(`curl 失败: ${detail}`);
+  }
+  return res.stdout;
+}
+
 async function fetchTextWithFallback(relPath) {
   const bust = `t=${Date.now()}`;
   const urls = [
     `https://raw.githubusercontent.com/${REPO_SLUG}/${REPO_BRANCH}/${relPath}?${bust}`,
+    `https://fastly.jsdelivr.net/gh/${REPO_SLUG}@${REPO_BRANCH}/${relPath}?${bust}`,
     `https://cdn.jsdelivr.net/gh/${REPO_SLUG}@${REPO_BRANCH}/${relPath}?${bust}`
   ];
-  let lastErr = null;
+  const proxyInfo = detectSystemProxy();
+  if (proxyInfo.url) {
+    console.log(`[Network] 检测到代理: ${proxyInfo.url} (${proxyInfo.fromEnv ? "环境变量" : "系统代理"})`);
+  }
+  const errors = [];
   for (const url of urls) {
+    const host = new URL(url).host;
     try {
-      const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      return await res.text();
-    } catch (err) {
-      lastErr = err;
+      const text = fetchViaCurl(url, proxyInfo);
+      if (text && text.trim()) return text;
+      throw new Error("返回内容为空");
+    } catch (curlErr) {
+      try {
+        const res = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(8000) });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return await res.text();
+      } catch (fetchErr) {
+        const msg = curlErr && curlErr.message ? curlErr.message : String(fetchErr);
+        errors.push(`${host}: ${msg}`);
+      }
     }
   }
-  throw lastErr || new Error("远程拉取失败");
+  throw new Error(`全部源拉取失败 -> ${errors.join(" | ")}`);
 }
 
 function parseExtVersion(code) {

@@ -1,10 +1,10 @@
 {
   "name": "antigravity-claude-lite-theme",
-  "version": "1.1.13",
+  "version": "1.1.14",
   "changelog": [
-    "字体选择抽屉改为增量更新选中状态并增加搜索防抖，同时消除首次打开状态文案闪烁",
-    "完善热更新与热重载清理机制（取消延迟定时器与异步恢复守卫），避免旧实例残留回调",
-    "补齐基座 --color-link 令牌、精简冗余链接选择器、清理无效 CSS 属性并优化单字体模式下代码块中文回退"
+    "CLI 更新脚本新增 macOS/Windows 系统代理自动探测并优先通过 curl 拉取，解决系统代理下 Node fetch 无法拉取的问题",
+    "前端检查更新升级为 GitHub Raw + Fastly/Cloudflare jsDelivr 三源并发竞速，并保留原源 1.5s 优先窗口避免 CDN 旧缓存抢答",
+    "常驻「复制 CLI 命令」按钮（含剪贴板降级兜底），并细化超时、网络与页面策略受限提示"
   ],
   "description": "Lightweight Claude warm-paper theme & split EN/CJK font toggles (Anthropic Serif/Mono + LXGW WenKai GB) for chuanban-antigravity-theme-patch.",
   "type": "module",

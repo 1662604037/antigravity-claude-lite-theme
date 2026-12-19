@@ -1,4 +1,4 @@
-// @ag-claude-lite-version 1.1.13
+// @ag-claude-lite-version 1.1.14
 // __AG_CLAUDE_LITE_EXT__
 /**
  * user/custom.js — 在系统设置「外观界面」提供轻量级独立开关与远程热更新：
@@ -9,7 +9,7 @@
  * 4) 扩展热更新：支持界面内一键检查并热更新（免覆盖文件、免重启），以及 CLI --update
  */
 (function () {
-  const EXT_VERSION = "1.1.13";
+  const EXT_VERSION = "1.1.14";
   const EXT_MARKER = "__AG_CLAUDE_LITE_EXT__";
   const REPO_SLUG = "1662604037/antigravity-claude-lite-theme";
   const REPO_BRANCH = "main";
@@ -695,30 +695,124 @@
     return next;
   }
 
-  async function fetchWithFallback(relPath) {
+  function fetchWithFallback(relPath, validator) {
     const bust = "t=" + Date.now();
-    const urls = [
-      `https://raw.githubusercontent.com/${REPO_SLUG}/${REPO_BRANCH}/${relPath}?${bust}`,
-      `https://cdn.jsdelivr.net/gh/${REPO_SLUG}@${REPO_BRANCH}/${relPath}?${bust}`
+    const sources = [
+      { url: `https://raw.githubusercontent.com/${REPO_SLUG}/${REPO_BRANCH}/${relPath}?${bust}`, primary: true },
+      { url: `https://fastly.jsdelivr.net/gh/${REPO_SLUG}@${REPO_BRANCH}/${relPath}?${bust}`, primary: false },
+      { url: `https://cdn.jsdelivr.net/gh/${REPO_SLUG}@${REPO_BRANCH}/${relPath}?${bust}`, primary: false }
     ];
-    let lastErr = null;
-    for (const url of urls) {
-      const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
-      const timer = ctrl ? setTimeout(() => ctrl.abort(), 6000) : 0;
-      try {
-        const res = await fetch(url, {
+
+    return new Promise((resolve, reject) => {
+      const ctrls = [];
+      const timers = [];
+      let settled = false;
+      let primaryDone = false;
+      let mirrorWinner = null;
+      let mirrorWaitTimer = 0;
+      let failCount = 0;
+      const errors = [];
+
+      const finish = (ok, val) => {
+        if (settled) return;
+        settled = true;
+        if (mirrorWaitTimer) clearTimeout(mirrorWaitTimer);
+        for (const t of timers) clearTimeout(t);
+        for (const c of ctrls) {
+          try { c.abort(); } catch (_) {}
+        }
+        if (ok) resolve(val);
+        else reject(val);
+      };
+
+      sources.forEach((src) => {
+        const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+        if (ctrl) ctrls.push(ctrl);
+        const timer = ctrl ? setTimeout(() => ctrl.abort(), 6000) : 0;
+        if (timer) timers.push(timer);
+
+        fetch(src.url, {
           cache: "no-store",
           signal: ctrl ? ctrl.signal : undefined
-        });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        return await res.text();
-      } catch (e) {
-        lastErr = e;
-      } finally {
-        if (timer) clearTimeout(timer);
-      }
+        })
+          .then((res) => {
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            return res.text();
+          })
+          .then((text) => {
+            if (typeof validator === "function" && !validator(text)) {
+              throw new Error("内容校验未通过");
+            }
+            if (settled) return;
+            if (src.primary) {
+              primaryDone = true;
+              finish(true, text);
+            } else {
+              if (!mirrorWinner) mirrorWinner = text;
+              if (primaryDone) {
+                finish(true, mirrorWinner);
+              } else if (!mirrorWaitTimer) {
+                // 给 GitHub 原源最多 1.5s 优先窗口，避免 jsDelivr 12h 旧缓存抢答
+                mirrorWaitTimer = setTimeout(() => {
+                  if (!settled && mirrorWinner !== null) finish(true, mirrorWinner);
+                }, 1500);
+              }
+            }
+          })
+          .catch((err) => {
+            if (settled) return;
+            if (src.primary) {
+              primaryDone = true;
+              if (mirrorWinner !== null) {
+                finish(true, mirrorWinner);
+                return;
+              }
+            }
+            errors.push(err);
+            failCount++;
+            if (failCount >= sources.length) {
+              if (mirrorWinner !== null) {
+                finish(true, mirrorWinner);
+              } else {
+                const isAbort = errors.every((e) => e && (e.name === "AbortError" || /abort|timeout/i.test(String(e.message || e))));
+                const firstMsg = errors[0] && errors[0].message ? errors[0].message : String(errors[0] || "网络请求失败");
+                const errObj = new Error(isAbort ? "TIMEOUT" : firstMsg);
+                errObj.isTimeout = isAbort;
+                finish(false, errObj);
+              }
+            }
+          })
+          .finally(() => {
+            if (timer) clearTimeout(timer);
+          });
+      });
+    });
+  }
+
+  function copyTextSafe(text) {
+    if (!text) return Promise.resolve(false);
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      return navigator.clipboard.writeText(text).then(() => true).catch(() => copyTextExecCommand(text));
     }
-    throw lastErr || new Error("网络请求失败");
+    return Promise.resolve(copyTextExecCommand(text));
+  }
+
+  function copyTextExecCommand(text) {
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.setAttribute("readonly", "true");
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      ta.style.pointerEvents = "none";
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand("copy");
+      ta.remove();
+      return Boolean(ok);
+    } catch (_) {
+      return false;
+    }
   }
 
   let updateBusy = false;
@@ -733,7 +827,14 @@
       syncUpdateRow();
     }
     try {
-      const pkgText = await fetchWithFallback("package.json");
+      const pkgText = await fetchWithFallback("package.json", (t) => {
+        try {
+          const p = JSON.parse(t);
+          return Boolean(p && p.version);
+        } catch (_) {
+          return false;
+        }
+      });
       const pkg = JSON.parse(pkgText);
       const latestVersion = String(pkg.version || "").trim();
       if (!latestVersion) throw new Error("未解析到远端版本号");
@@ -757,7 +858,11 @@
       const msg = err && err.message ? err.message : String(err);
       writeUpdateMeta({ checkedAt: Date.now(), error: msg });
       if (!silent) {
-        updateStatusNote = "直连检查受限，可使用终端命令一键热更新";
+        if (err && err.isTimeout) {
+          updateStatusNote = "检查超时（网络受限），请点右侧「复制 CLI 命令」在终端更新";
+        } else {
+          updateStatusNote = "页面直连受限（网络或安全策略），请点右侧「复制 CLI 命令」在终端更新";
+        }
       }
     } finally {
       updateBusy = false;
@@ -771,7 +876,7 @@
     updateStatusNote = "正在拉取并应用热更新…";
     syncUpdateRow();
     try {
-      const code = await fetchWithFallback("extension.js");
+      const code = await fetchWithFallback("extension.js", (t) => typeof t === "string" && t.includes(EXT_MARKER));
       if (!code.includes(EXT_MARKER)) {
         throw new Error("远端文件校验失败（缺少扩展标识）");
       }
@@ -779,7 +884,16 @@
       const remoteVer = verMatch ? verMatch[1] : (readUpdateMeta().latestVersion || EXT_VERSION);
 
       // 预编译验证语法无误
-      const compiled = new Function("ctx", "boot", code);
+      let compiled;
+      try {
+        compiled = new Function("ctx", "boot", code);
+      } catch (evalErr) {
+        const evalMsg = evalErr && evalErr.message ? evalErr.message : String(evalErr);
+        if (/unsafe-eval|content security policy|csp/i.test(evalMsg)) {
+          throw new Error("页面策略禁止前端热挂载，请点右侧「复制 CLI 命令」更新");
+        }
+        throw evalErr;
+      }
 
       writeStore(KEY_HOT_VER, remoteVer);
       writeStore(KEY_HOT_CODE, code);
@@ -791,7 +905,9 @@
       return;
     } catch (err) {
       const msg = err && err.message ? err.message : String(err);
-      updateStatusNote = `热更新失败: ${msg}`;
+      updateStatusNote = msg.includes("复制 CLI 命令")
+        ? msg
+        : `热更新失败 (${msg})，请点右侧「复制 CLI 命令」在终端更新`;
     } finally {
       updateBusy = false;
       syncUpdateRow();
@@ -1584,19 +1700,17 @@
         );
       }
       actions.appendChild(makeActionBtn(updateBusy ? "检查中…" : "检查更新", false, () => checkRemoteUpdate(false)));
-      if (meta.error) {
-        actions.appendChild(
-          makeActionBtn("复制 CLI 命令", false, () => {
-            const cmd = "node ~/.gemini/antigravity/theme-patch/user/claude-lite-update.mjs";
-            if (navigator.clipboard && navigator.clipboard.writeText) {
-              navigator.clipboard.writeText(cmd).then(() => {
-                updateStatusNote = "已复制命令，在终端执行即可 2.5s 热更新";
-                syncUpdateRow();
-              }).catch(() => {});
-            }
-          })
-        );
-      }
+      actions.appendChild(
+        makeActionBtn("复制 CLI 命令", false, () => {
+          const cmd = "node ~/.gemini/antigravity/theme-patch/user/claude-lite-update.mjs";
+          copyTextSafe(cmd).then((ok) => {
+            updateStatusNote = ok
+              ? "已复制命令，在终端执行即可 2.5s 自动热更新"
+              : `请手动运行：${cmd}`;
+            syncUpdateRow();
+          });
+        })
+      );
 
       const nextEl = row.nextElementSibling;
       const drawer = nextEl && nextEl.hasAttribute(UPDATE_DRAWER_ATTR) ? nextEl : null;
